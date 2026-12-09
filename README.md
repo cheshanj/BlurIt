@@ -62,17 +62,18 @@ python -m venv .venv
 
 ### Install to start at logon
 
+In a **normal** PowerShell window (not "Run as administrator", and not a
+separate admin account), so everything is saved under your own user:
+
 ```powershell
-git clone https://github.com/cheshanj/BlurIt.git
-cd BlurIt
-# in an elevated ("Run as administrator") PowerShell:
+cd <the BlurIt folder>
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-The installer creates `.venv`, installs the requirements, and registers a
-**BlurIt** logon task that runs with highest privileges. Elevation lets the
-blocker and overlay also cover admin windows such as Task Manager. At the end
-it prints:
+No admin rights are needed. The installer creates `.venv`, installs the
+requirements, and registers a **BlurIt** task that starts at your logon as
+your user. Settings and the log live in `%APPDATA%\BlurIt`. At the end it
+prints:
 
 ```
 Control page: http://100.x.y.z:8765/?token=...
@@ -116,6 +117,7 @@ The cookie remembers the token after the first visit.
 - Windows draws a few things above any normal topmost window: the Start menu, some taskbar flyouts, the notification centre, UAC prompts and the lock screen. If you open the Start menu from RustDesk while the privacy screen is up, people in the room can see it briefly. RustDesk's own overlay mode has the same limit.
 - `WDA_EXCLUDEFROMCAPTURE` needs Windows 10 2004+. On older Windows the overlay would show up in your RustDesk view too (the web page warns you).
 - Detection is local and simple (no cloud, no AI service). Tune `trigger` and `motion_min_area_fraction` if it fires on lights or pets.
+- When BlurIt runs as a standard (non-admin) user, Windows doesn't let it block input that goes to elevated windows, such as an app running as administrator. Those windows are still covered by the privacy screen.
 - Requires OpenCV 4.x. OpenCV 5 dropped the face and body detectors (BlurIt falls back to motion only).
 
 ## Development
