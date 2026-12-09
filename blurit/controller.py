@@ -8,25 +8,36 @@ Modes:
     on    - screen forced up (manual override).
     off   - screen forced down (manual override).
 
+Covering early:
+    * start_covered: when a session starts, the screen goes up straight away
+      and stays up until the camera has had a clear, usable view for
+      `start_clear_seconds`, so there is no gap while the camera starts.
+    * schedule: during scheduled hours Auto keeps the screen up even before
+      you connect (and blocks local input if `schedule_blocks_input`).
+
 Failsafes (so nobody is ever locked out of their own computer):
     * When the RustDesk session ends and stays ended for
       `session_end_grace_seconds`, the mode resets to auto, which means the
       screen comes down (auto needs a session).
     * Typing the unlock PIN on the local keyboard sets mode to off.
     * Input blocking is released after `max_block_minutes` regardless.
-    * Input is only ever blocked while a RustDesk session is connected, so
-      the remote side can always undo it.
+    * Input is only blocked while a RustDesk session is connected (so the
+      remote side can undo it) or during scheduled hours (the PIN, a RustDesk
+      session or Ctrl+Alt+Del still work).
     * If the BlurIt process exits or crashes, Windows removes the input
       hooks and the overlay windows automatically.
 """
 
 from __future__ import annotations
 
+import datetime
 import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
+
+from . import schedule
 
 log = logging.getLogger(__name__)
 
@@ -43,17 +54,22 @@ class State:
     input_blocked: bool
     reason: str
     camera_wanted: bool
+    scheduled: bool = False
 
 
 class Controller:
     def __init__(self, cfg, clock: Callable[[], float] = time.monotonic,
-                 dispatch_thread: bool = False):
+                 dispatch_thread: bool = False,
+                 wallclock: Callable[[], datetime.datetime] = datetime.datetime.now,
+                 h24: bool = True):
         """With ``dispatch_thread`` listeners run on one dedicated thread that
         always applies the newest state; otherwise they run inline, serialized
         by a lock. Either way an older state can never be applied after a newer
         one."""
         self.cfg = cfg
         self.clock = clock
+        self.wallclock = wallclock
+        self.h24 = h24
         self._lock = threading.RLock()
         self._mode = "auto"
         self._session = False
@@ -65,6 +81,9 @@ class Controller:
         self._viewer_until = 0.0
         self._camera_blocked = False
         self._latched = False
+        self._checking = False            # session just started: covered until the camera looks clear
+        self._clear_since: float | None = None
+        self._off_from_pin = False        # local PIN turned it off while no session was connected
         # called (outside locks) when a session has been gone for the grace
         # period, just before everything is released; the app locks Windows here
         self.on_session_expired: Callable[[bool], None] | None = None
@@ -84,6 +103,7 @@ class Controller:
         with self._lock:
             self._mode = mode
             self._latched = False
+            self._off_from_pin = mode == "off" and source == "pin" and not self._session
             if mode != "on":
                 self._block_started = None
         self._notify()
@@ -96,6 +116,15 @@ class Controller:
     def set_session(self, active: bool) -> None:
         with self._lock:
             now = self.clock()
+            if active and not self._session:
+                if self.cfg.start_covered:
+                    self._checking = True
+                    self._clear_since = None
+                if self._off_from_pin:
+                    # someone at the PC switched it off with the PIN; a new
+                    # remote session starts protected again
+                    self._mode = "auto"
+                    self._off_from_pin = False
             if active:
                 self._session_lost_at = None
             elif self._session and not active:
@@ -103,12 +132,25 @@ class Controller:
             self._session = active
         self._notify()
 
-    def report_presence(self, present: bool) -> None:
+    def report_presence(self, present: bool, usable: bool = True) -> None:
+        """One camera frame's result. ``usable`` is False for a dark or blank
+        frame, which can't show that the room is clear."""
         with self._lock:
+            now = self.clock()
             self._presence_now = present
             if present:
-                self._last_presence = self.clock()
+                self._last_presence = now
+            if present or not usable:
+                self._clear_since = None
+            elif self._clear_since is None:
+                self._clear_since = now
+            self._update_checking(now)
         self._notify()
+
+    def _update_checking(self, now: float) -> None:
+        if self._checking and self._clear_since is not None \
+                and now - self._clear_since >= self.cfg.start_clear_seconds:
+            self._checking = False
 
     def report_camera_blocked(self, blocked: bool) -> None:
         with self._lock:
@@ -157,7 +199,10 @@ class Controller:
                 self._session_lost_at = None
                 self._mode = "auto"
                 self._latched = False
+                self._checking = False
                 self._block_started = None
+        with self._lock:
+            self._update_checking(self.clock())
         self._notify()
 
     # ---- outputs -----------------------------------------------------------
@@ -168,30 +213,44 @@ class Controller:
         with self._lock:
             now = self.clock()
             cfg = self.cfg
+            self._update_checking(now)
             age = None if self._last_presence is None else now - self._last_presence
             recent = self._presence_now or (age is not None and age <= cfg.hold_seconds)
             # treat the grace period after a dropped session as "still connected"
             session = self._session or self._session_lost_at is not None
             session_ok = session or not cfg.require_rustdesk_session
 
+            sched_end = None
+            if cfg.schedule_enabled:
+                wall = self.wallclock()
+                sched_end = schedule.active_until(cfg.schedule, wall)
+            scheduled = sched_end is not None
+            sched_reason = ("scheduled privacy until " + schedule.describe_until(sched_end, wall, self.h24)
+                            if scheduled else "")
+
             if self._mode == "on":
                 screen, reason = True, "manual on"
             elif self._mode == "off":
                 screen, reason = False, "manual off"
             elif not session_ok:
-                screen, reason = False, "no remote session"
+                screen, reason = (True, sched_reason) if scheduled else (False, "no remote session")
             elif recent:
                 screen, reason = True, "someone detected"
                 if cfg.latch and session:
                     self._latched = True
             elif cfg.fail_closed and self._camera_blocked and session:
                 screen, reason = True, "camera covered or unavailable"
+            elif self._checking and session and cfg.start_covered:
+                screen, reason = True, "you just connected: checking the camera"
             elif self._latched and session and cfg.latch:
                 screen, reason = True, "kept on until you switch it off"
+            elif scheduled:
+                screen, reason = True, sched_reason
             else:
                 screen, reason = False, "nobody detected"
 
-            blocked = bool(screen and cfg.block_local_input and session)
+            may_block = session or (scheduled and cfg.schedule_blocks_input and self._mode == "auto")
+            blocked = bool(screen and cfg.block_local_input and may_block)
             if blocked:
                 if self._block_started is None:
                     self._block_started = now
@@ -206,7 +265,7 @@ class Controller:
                       or now < self._viewer_until
                       or self._mode == "on" or (self._mode == "auto" and session_ok))
             return State(self._mode, self._session, self._presence_now, age,
-                         screen, blocked, reason, camera)
+                         screen, blocked, reason, camera, scheduled)
 
     def refresh(self) -> None:
         """Re-deliver the current state to listeners even if nothing changed."""

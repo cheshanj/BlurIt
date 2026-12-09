@@ -22,7 +22,13 @@ from .config import Config
 
 log = logging.getLogger("blurit")
 
-SETTINGS = ("show_camera_preview", "hide_cursor", "latch", "lock_on_session_end")
+# on/off settings the control page may change
+SETTINGS = ("show_camera_preview", "hide_cursor", "latch", "lock_on_session_end",
+            "start_covered", "schedule_enabled", "schedule_blocks_input", "heads_up")
+# number settings: (lowest, highest)
+NUMBERS = {"motion_min_area_fraction": (0.001, 0.2), "motion_sustain_seconds": (0.0, 30.0),
+           "hold_seconds": (1.0, 600.0)}
+TRIGGERS = ("person_or_motion", "person", "motion")
 
 
 class App:
@@ -51,7 +57,7 @@ class App:
         # while a new instance starts next to the old one during an update,
         # only the old one may use the camera
         self._waiting_for_old = bool(takeover_from)
-        self.controller = Controller(cfg, dispatch_thread=True)
+        self.controller = Controller(cfg, dispatch_thread=True, h24=themes.uses_24h_clock())
         self.controller.on_session_expired = self._session_expired
         self.camera = Camera(cfg, self.controller)
         self.session = SessionWatcher(cfg, self.controller)
@@ -109,6 +115,7 @@ class App:
         if not self._waiting_for_old:
             self.camera.set_wanted(st.camera_wanted)
         # show the overlay before blocking input, and unblock before hiding it
+        self.overlay.set_heads_up(st.reason)
         if st.screen_on:
             self.overlay.set_visible(True)
         if st.input_blocked and not self.blocker.blocking:
@@ -147,24 +154,66 @@ class App:
             "input_blocking_available": sys.platform == "win32",
             "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
-            "settings": {k: getattr(self.cfg, k) for k in SETTINGS + ("overlay_theme",)},
+            "settings": {k: getattr(self.cfg, k) for k in
+                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index")},
+            "scheduled": st.scheduled,
+            "cameras": self.camera.scan_status(),
             "themes": themes.catalog(),
             "update": self.updater.status(),
         }
 
     def change_settings(self, changes: dict) -> None:
+        """Apply settings from the control page. Raises ValueError (nothing is
+        changed) if any value is unusable."""
+        from .schedule import clean_rules
+        updates = {}
         for k, v in changes.items():
             if k in SETTINGS and isinstance(v, bool):
-                setattr(self.cfg, k, v)
-                log.info("setting %s = %s", k, v)
+                updates[k] = v
+            elif k in NUMBERS and isinstance(v, (int, float)) and not isinstance(v, bool):
+                lo, hi = NUMBERS[k]
+                updates[k] = min(hi, max(lo, float(v)))
+            elif k == "trigger" and v in TRIGGERS:
+                updates[k] = v
             elif k == "overlay_theme" and v in themes.THEMES:
-                self.cfg.overlay_theme = v
-                log.info("privacy screen design = %s", v)
+                updates[k] = v
+            elif k == "schedule":
+                updates[k] = clean_rules(v)
+            elif k == "camera_index" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 9:
+                updates[k] = v
+            else:
+                raise ValueError(f"can't set {k} to {v!r}")
+        old_camera = self.cfg.camera_index
+        for k, v in updates.items():
+            setattr(self.cfg, k, v)
+            log.info("setting %s = %s", k, v)
         self.cfg.save(self.config_path)
+        if self.cfg.camera_index != old_camera:
+            self.camera.reopen()
         self.overlay.apply_theme()
         self.overlay.set_preview_visible(self.cfg.show_camera_preview)
         self.overlay.apply_cursor_setting()
         self.controller.refresh()
+
+    def lock_now(self, source: str = "web") -> None:
+        from .winutil import lock_workstation
+        log.warning("locking Windows now (requested from %s)", source)
+        lock_workstation()
+
+    def change_pin(self, pin: str | None) -> str:
+        """Set a new unlock PIN (4 to 12 digits); None makes a random 6 digit one."""
+        import secrets
+        if pin is None:
+            pin = "".join(secrets.choice("0123456789") for _ in range(6))
+        pin = str(pin).strip()
+        if not (pin.isdigit() and 4 <= len(pin) <= 12):
+            raise ValueError("the PIN must be 4 to 12 digits")
+        self.cfg.unlock_pin = pin
+        self.blocker.pin.pin = pin
+        self.blocker.pin.digits = ""
+        self.cfg.save(self.config_path)
+        log.info("unlock PIN changed")
+        return pin
 
     # ---- seamless update handoff (old side) ----------------------------------------
     def begin_handoff(self, new_dir: Path) -> None:

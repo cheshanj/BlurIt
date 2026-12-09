@@ -53,6 +53,20 @@ class Config:
     # once triggered during a session, keep the screen on until you switch it
     # off (or the session ends), instead of releasing after hold_seconds
     latch: bool = False
+    # cover the screen the moment a session starts, until the camera has had a
+    # clear, usable view for start_clear_seconds (no gap while it starts up)
+    start_covered: bool = True
+    start_clear_seconds: float = 3.0
+
+    # --- scheduled privacy --------------------------------------------------
+    # during these hours Auto keeps the privacy screen up even before you
+    # connect. Days: Monday = 0. An end at or before the start runs overnight.
+    schedule_enabled: bool = False
+    schedule: list = field(default_factory=lambda: [
+        {"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "18:00"}])
+    # also block the local keyboard and mouse during scheduled hours (the PIN
+    # unlocks, and a RustDesk session can switch it off)
+    schedule_blocks_input: bool = True
 
     # --- RustDesk session detection -----------------------------------------
     # "auto" mode only engages while a RustDesk session is connected
@@ -83,6 +97,9 @@ class Config:
     show_camera_preview: bool = True
     preview_width: int = 320
     hide_cursor: bool = True                 # hide the mouse pointer on the local screens
+    # small "privacy screen on" badge that only the RustDesk view shows (it
+    # sits under the privacy screen, so people at the PC never see it)
+    heads_up: bool = True
 
     # --- web control page ---------------------------------------------------
     web_enabled: bool = True
@@ -136,6 +153,14 @@ class Config:
         from .themes import THEMES, DEFAULT
         if self.overlay_theme not in THEMES:
             self.overlay_theme = DEFAULT
+        from .schedule import clean_rules
+        try:
+            self.schedule = clean_rules(self.schedule)
+        except (ValueError, TypeError):
+            self.schedule, self.schedule_enabled = [], False
+        self.motion_min_area_fraction = min(0.2, max(0.001, float(self.motion_min_area_fraction)))
+        self.motion_sustain_seconds = min(30.0, max(0.0, float(self.motion_sustain_seconds)))
+        self.hold_seconds = min(600.0, max(1.0, float(self.hold_seconds)))
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

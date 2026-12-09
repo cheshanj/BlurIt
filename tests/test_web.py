@@ -12,12 +12,34 @@ class FakeCamera:
     def latest_jpeg(self):
         return 1, b"\xff\xd8fakejpeg\xff\xd9"
 
+    def scan_jpeg(self, i):
+        return b"\xff\xd8cam\xff\xd9" if i == 1 else None
+
+    def start_scan(self):
+        self.scanned = True
+
 
 class FakeApp:
     def __init__(self, port):
         self.cfg = Config(unlock_pin="1", web_token="secret", web_port=port, web_bind=["127.0.0.1"])
         self.controller = Controller(self.cfg)
         self.camera = FakeCamera()
+
+    locked = 0
+    pins = []
+
+    def lock_now(self, source):
+        self.locked += 1
+
+    def change_pin(self, pin):
+        if pin is not None and not str(pin).isdigit():
+            raise ValueError("the PIN must be 4 to 12 digits")
+        self.pins.append(pin)
+        return pin or "000000"
+
+    def change_settings(self, body):
+        if "bad" in body:
+            raise ValueError("can't set bad")
 
     def status(self):
         st = self.controller.state()
@@ -103,5 +125,35 @@ def test_logo_served_without_token_and_help_page():
         assert code == 200 and hdrs["Content-Type"] == "image/svg+xml" and b"<svg" in body
         code, body, _ = req(base + "/")
         assert code == 401 and b"--show-access" in body and b"config.json" in body
+    finally:
+        srv.stop()
+
+
+
+def test_lock_pin_cameras_and_bad_settings():
+    port = free_port()
+    app = FakeApp(port)
+    srv = WebServer(app)
+    srv.start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(50):
+        if srv.urls:
+            break
+        time.sleep(0.05)
+    h = {"X-BlurIt-Token": "secret", "Content-Type": "application/json"}
+    try:
+        assert req(base + "/api/lock", data=b"{}")[0] == 401
+        assert req(base + "/api/lock", data=b"{}", headers=h)[0] == 200 and app.locked == 1
+        code, body, _ = req(base + "/api/pin", data=b'{"pin":"9876"}', headers=h)
+        assert code == 200 and json.loads(body)["pin"] == "9876"
+        assert req(base + "/api/pin", data=b'{"pin":"abcd"}', headers=h)[0] == 400
+        code, body, _ = req(base + "/api/pin", data=b'{"random":true}', headers=h)
+        assert code == 200 and app.pins[-1] is None
+        assert req(base + "/api/settings", data=b'{"bad":1}', headers=h)[0] == 400
+        assert req(base + "/api/cameras/scan", data=b"{}", headers=h)[0] == 200 and app.camera.scanned
+        code, body, _ = req(base + "/api/cameras/1.jpg?token=secret")
+        assert code == 200 and body.startswith(b"\xff\xd8")
+        assert req(base + "/api/cameras/3.jpg?token=secret")[0] == 404
+        assert req(base + "/api/cameras/1.jpg")[0] == 401
     finally:
         srv.stop()

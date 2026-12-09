@@ -28,6 +28,7 @@ class Theme:
     icon: str
     title: str
     stripes: str = ""    # colour of hazard stripe bands at top and bottom ("" = none)
+    frosted: bool = False  # background is a heavy live blur of the real desktop
 
 
 THEMES: dict[str, Theme] = {t.key: t for t in (
@@ -43,6 +44,9 @@ THEMES: dict[str, Theme] = {t.key: t for t in (
     Theme("light", "Light", "Soft light grey with dark text, for bright rooms.",
           "center", "#f5f7fa", "#dce2ea", "#1b2130", "#4a5263", "#8a93a3", "#d93838", "#c3cad6",
           "\U0001F512", "Privacy screen on"),
+    Theme("frosted", "Frosted glass", "A heavy live blur of the real desktop: colours and shapes, nothing readable.",
+          "center", "#1b2233", "#0d1018", "#ffffff", "#eef1f6", "#d5dae3", "#ff6b6b", "#e6e9ef",
+          "\U0001F512", "Privacy screen on", frosted=True),
     Theme("blackout", "Blackout", "Plain black, so the monitors look switched off. Only a small dim line shows.",
           "minimal", "#000000", "#000000", "#4a4f58", "#3a3f47", "#33373e", "#a33a3a", "#1c1f24",
           "", "Privacy screen on"),

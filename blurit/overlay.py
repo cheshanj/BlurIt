@@ -19,6 +19,7 @@ import datetime
 import logging
 import queue
 import sys
+import threading
 import time
 import tkinter as tk
 
@@ -122,8 +123,42 @@ class _Win32:
     def hide(self, hwnd: int) -> None:
         self.u.ShowWindow(hwnd, 0)  # SW_HIDE
 
+    def prepare_badge(self, hwnd: int, key_rgb: tuple[int, int, int]) -> None:
+        """Click-through, never focused, topmost - but NOT hidden from capture,
+        so RustDesk shows it. Pixels in ``key_rgb`` are see-through."""
+        GWL_EXSTYLE = -20
+        ex = self.u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+        ex |= 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080 | 0x00000008
+        self.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex)
+        r, g, b = key_rgb
+        self.u.SetLayeredWindowAttributes(hwnd, r | (g << 8) | (b << 16), 240, 0x1 | 0x2)  # COLORKEY | ALPHA
+
+    def place_below(self, hwnd: int, above: int, rect=None, show: bool = False) -> None:
+        """Put hwnd directly under ``above`` in the z-order (both stay topmost)."""
+        flags = 0x0010 | (0x0040 if show else 0)        # NOACTIVATE (| SHOWWINDOW)
+        if rect is None:
+            x = y = w = h = 0
+            flags |= 0x0002 | 0x0001                     # NOMOVE | NOSIZE
+        else:
+            x, y, w, h = rect
+        self.u.SetWindowPos(hwnd, above, x, y, w, h, flags)
+
 
 CAMERA_LINE = "This area is monitored by camera. Nothing is recorded."
+
+FROST_FACTOR = 48          # the desktop is shrunk this many times before blurring: nothing stays readable
+FROST_SECONDS = 1.5
+
+
+def frost(img, out_size):
+    """Turn a screenshot into an unreadable frosted-glass background of out_size."""
+    from PIL import Image, ImageEnhance, ImageFilter
+    w, h = img.size
+    tiny = img.convert("RGB").resize((max(6, w // FROST_FACTOR), max(4, h // FROST_FACTOR)), Image.BOX)
+    tiny = tiny.filter(ImageFilter.GaussianBlur(1.2))
+    tiny = ImageEnhance.Color(tiny).enhance(1.25)
+    tiny = ImageEnhance.Brightness(tiny).enhance(0.45)   # dark enough for white text
+    return tiny.resize(out_size, Image.BICUBIC)
 
 
 class _Screen:
@@ -223,6 +258,9 @@ class _Screen:
                 y0, y1 = h * i / bands, h * (i + 1) / bands + 1
                 c.create_rectangle(0, y0, w, y1, width=0, fill=themes.mix(th.top, th.bottom, i / (bands - 1)))
         self.band = 0
+        self.bg_photo = None
+        if th.frosted:
+            c.create_image(0, 0, anchor="nw", tags="bgimg")
         if th.stripes:
             self.band = band = max(18, round(0.045 * min(w, h)))
             stripe = band * 0.8
@@ -280,6 +318,10 @@ class _Screen:
     def set_photo(self, photo):
         self.c.itemconfigure("pimg", image=photo)
 
+    def set_background(self, photo):
+        self.bg_photo = photo                      # keep a reference for Tk
+        self.c.itemconfigure("bgimg", image=photo)
+
     def set_pin_text(self, text: str):
         self.c.itemconfigure(self.pin, text=text)
 
@@ -296,6 +338,106 @@ class _Screen:
             self.win32.show(self.hwnd, self.rect)
         else:
             self.top.deiconify()
+
+    def hide(self):
+        if self.win32:
+            self.win32.hide(self.hwnd)
+        else:
+            self.top.withdraw()
+
+    def destroy(self):
+        self.top.destroy()
+
+
+def _round_rect(c: tk.Canvas, x0, y0, x1, y1, r, **kw):
+    r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
+    pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1,
+           x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+    return c.create_polygon(pts, smooth=True, **kw)
+
+
+class _Badge:
+    """The heads-up badge for the RustDesk view: a small pill at the top of a
+    monitor. It sits directly UNDER that monitor's privacy screen, so people
+    at the PC never see it, while RustDesk (which can't see the privacy
+    screen) shows it on top of the desktop."""
+
+    KEY = (1, 2, 3)          # see-through colour around the rounded corners
+    KEY_HEX = "#010203"
+    THUMB_W = 112
+
+    def __init__(self, root: tk.Tk, rect, win32: _Win32 | None):
+        self.rect = rect
+        self.win32 = win32
+        mx, my, mw, mh = rect
+        self.sc = sc = max(0.75, min(mw, mh) / 1080)
+        self.top = top = tk.Toplevel(root, bg=self.KEY_HEX)
+        top.overrideredirect(True)
+        if win32:
+            top.attributes("-alpha", 0.0)
+        top.attributes("-topmost", True)
+        self.c = tk.Canvas(top, bg=self.KEY_HEX, highlightthickness=0, bd=0)
+        self.c.place(x=0, y=0, relwidth=1, relheight=1)
+        self.font = ("Segoe UI", -max(10, round(15 * sc)), "bold")
+        self.text = ""
+        self.photo = None
+        self.size = (0, 0)
+        self._draw()
+        top.update_idletasks()
+        self.hwnd = None
+        if win32:
+            self.hwnd = win32.root_hwnd(top)
+            win32.prepare_badge(self.hwnd, self.KEY)
+            win32.hide(self.hwnd)
+        else:
+            top.withdraw()
+
+    def _draw(self):
+        c, sc = self.c, self.sc
+        c.delete("all")
+        pad, h_text = 14 * sc, 30 * sc
+        thumb_w = self.THUMB_W * sc if self.photo is not None else 0
+        thumb_h = thumb_w * 3 / 4
+        tid = c.create_text(0, 0, text="\u25CF", anchor="w", fill="#ff5a5a", font=self.font)
+        dot_w = c.bbox(tid)[2] - c.bbox(tid)[0]
+        c.delete(tid)
+        tid = c.create_text(0, 0, text=self.text, anchor="w", fill="#ffffff", font=self.font)
+        text_w = c.bbox(tid)[2] - c.bbox(tid)[0]
+        c.delete(tid)
+        h = max(h_text, thumb_h) + 2 * (6 * sc if thumb_w else 4 * sc)
+        w = pad + (thumb_w + 10 * sc if thumb_w else 0) + dot_w + 8 * sc + text_w + pad
+        _round_rect(c, 0, 0, w - 1, h - 1, h / 2 if not thumb_w else 14 * sc, fill="#16181f",
+                    outline="#3b3f4c", width=max(1, round(sc)))
+        x = pad
+        if thumb_w:
+            c.create_image(x, h / 2, image=self.photo, anchor="w")
+            x += thumb_w + 10 * sc
+        c.create_text(x, h / 2, text="\u25CF", anchor="w", fill="#ff5a5a", font=self.font)
+        c.create_text(x + dot_w + 8 * sc, h / 2, text=self.text, anchor="w", fill="#ffffff", font=self.font)
+        self.size = (int(w) + 1, int(h) + 1)
+        mx, my, mw, mh = self.rect
+        self.pos = (mx + (mw - self.size[0]) // 2, my + int(12 * sc))
+        self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.pos[0]}+{self.pos[1]}")
+
+    def set(self, text: str, photo=None):
+        if text != self.text or photo is not self.photo:
+            self.text, self.photo = text, photo
+            self._draw()
+            return True
+        return False
+
+    def rect_now(self):
+        return (*self.pos, *self.size)
+
+    def show_under(self, above_hwnd):
+        if self.win32:
+            self.win32.place_below(self.hwnd, above_hwnd, self.rect_now(), show=True)
+        else:
+            self.top.deiconify()
+
+    def keep_under(self, above_hwnd):
+        if self.win32:
+            self.win32.place_below(self.hwnd, above_hwnd, self.rect_now())
 
     def hide(self):
         if self.win32:
@@ -326,6 +468,11 @@ class Overlay:
         self._last_frame_at = 0.0
         self._camera_ok = False
         self._photos: dict[int, object] = {}
+        self._badges: list[_Badge] = []
+        self._badges_shown = False
+        self._heads_text = "Privacy screen on"
+        self._badge_photo = None
+        self._badge_photo_at = 0.0
         self.h24 = themes.uses_24h_clock()
         self.win32 = _Win32() if WIN else None
         self.capture_excluded = capture_exclusion_supported()
@@ -337,6 +484,8 @@ class Overlay:
         self.root.after(1000, self._check_layout)
         self.root.after(100, self._update_preview)
         self.root.after(1000, self._tick_clock)
+        self._frost_now = threading.Event()
+        threading.Thread(target=self._frost_loop, name="frost", daemon=True).start()
 
     # ---- thread-safe API --------------------------------------------------------
     def call_soon(self, fn, *args) -> None:
@@ -358,6 +507,11 @@ class Overlay:
 
     def set_preview_visible(self, shown: bool) -> None:
         self.call_soon(self._set_preview, shown)
+
+    def set_heads_up(self, reason: str) -> None:
+        """Text for the RustDesk-only heads-up badge (the privacy screen's reason)."""
+        text = "Privacy screen on" + (f" \u00b7 {reason}" if reason else "")
+        self.call_soon(self._set_heads_text, text)
 
     def apply_theme(self) -> None:
         """Redraw in cfg.overlay_theme (new windows go up before old ones close)."""
@@ -417,14 +571,88 @@ class Overlay:
             s.set_pin_text(self._pin_text)
             if self._visible:
                 s.show()
+        for b in self._badges:
+            b.hide()
         for s in old:
             s.destroy()
+        if len(self._badges) != len(rects) or [b.rect for b in self._badges] != rects:
+            for b in self._badges:
+                b.destroy()
+            self._badges = [_Badge(self.root, r, self.win32) for r in rects]
+            for b in self._badges:
+                b.set(self._heads_text)
+        self._badges_shown = False
+        self._sync_badges()
         log.info("overlay ready on %d monitor(s), design %s; hidden from capture: %s",
                  len(rects), theme.key, self.capture_excluded)
+
+    # ---- frosted glass ------------------------------------------------------------
+    def _frost_loop(self):
+        """Grab what's under the privacy screen (it is left out of screen
+        captures) and blur it beyond recognition, off the Tk thread."""
+        while True:
+            self._frost_now.wait(FROST_SECONDS)
+            self._frost_now.clear()
+            try:
+                screens = list(self._screens)
+                if not (self._visible and screens and screens[0].theme.frosted
+                        and (self.capture_excluded or not WIN)):
+                    continue
+                from PIL import ImageGrab
+                # one capture of the whole virtual desktop, cut up per monitor
+                vx = min(s.rect[0] for s in screens)
+                vy = min(s.rect[1] for s in screens)
+                desk = ImageGrab.grab(all_screens=True)
+                out = []
+                for s in screens:
+                    x, y, w, h = s.rect
+                    shot = desk.crop((x - vx, y - vy, x - vx + w, y - vy + h))
+                    out.append(frost(shot, (max(1, w // 2), max(1, h // 2))))
+                del desk
+                self.call_soon(self._set_frost, screens, out)
+            except Exception:
+                log.exception("frosted background failed")
+                time.sleep(5)
+
+    def _set_frost(self, screens, images):
+        if screens != self._screens:
+            return                                   # rebuilt meanwhile; next round
+        from PIL import ImageTk
+        for s, img in zip(screens, images):
+            half = ImageTk.PhotoImage(img)
+            full = tk.PhotoImage(master=self.root)
+            full.tk.call(full.name, "copy", str(half), "-zoom", 2, 2)   # smooth picture: doubling is invisible
+            s.half_photo = half
+            s.set_background(full)
+
+    def _badges_wanted(self) -> bool:
+        # only where the privacy screen is really hidden from capture, or the
+        # badge would just repeat what RustDesk already shows
+        return bool(self._visible and self.cfg.heads_up and (self.capture_excluded or not WIN))
+
+    def _sync_badges(self):
+        want = self._badges_wanted()
+        if want:
+            for s, b in zip(self._screens, self._badges):
+                (b.keep_under if self._badges_shown else b.show_under)(s.hwnd)
+        elif self._badges_shown:
+            for b in self._badges:
+                b.hide()
+        self._badges_shown = want
+
+    def _set_heads_text(self, text: str):
+        self._heads_text = text
+        changed = False
+        for b in self._badges:
+            changed |= b.set(text, self._badge_photo)
+        if changed and self._badges_shown:
+            for s, b in zip(self._screens, self._badges):
+                b.keep_under(s.hwnd)
 
     def _apply_theme(self):
         if any(s.theme.key != self.cfg.overlay_theme for s in self._screens):
             self._rebuild()
+            self._frost_now.set()
 
     def _check_layout(self):
         try:
@@ -445,8 +673,13 @@ class Overlay:
                 self._refresh_camera()
             except Exception:
                 log.exception("preview update failed")
+        if not visible:
+            self._sync_badges()              # badges go first when hiding...
         for s in self._screens:
             (s.show if visible else s.hide)()
+        if visible:
+            self._sync_badges()              # ...and last when showing, under the screens
+            self._frost_now.set()
         self._apply_cursor()
         if visible:
             self._tick_clock(reschedule=False)
@@ -469,6 +702,7 @@ class Overlay:
             if self._visible and self.win32:
                 for s in self._screens:
                     self.win32.raise_(s.hwnd)
+            self._sync_badges()              # settings may have changed; keeps them under the screens
         finally:
             self.root.after(500, self._keep_on_top)
 
@@ -509,6 +743,17 @@ class Overlay:
         show = self.cfg.show_camera_preview
         for s in self._screens:
             s.set_camera(ok, show)
+        if self._badges_shown:
+            if not ok and self._badge_photo is not None:
+                self._badge_photo = None
+                self._set_heads_text(self._heads_text)
+            elif ok and self._last_frame_at == now and now - self._badge_photo_at >= 0.3:
+                b0 = self._badges[0] if self._badges else None
+                if b0 is not None:
+                    self._badge_photo_at = now
+                    tw = int(_Badge.THUMB_W * b0.sc)
+                    self._badge_photo = self._to_photo(frame, tw, int(tw * 3 / 4))
+                    self._set_heads_text(self._heads_text)
         if ok and show and self._last_frame_at == now:
             self._photos = {}
             for s in self._screens:
