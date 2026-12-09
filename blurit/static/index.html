@@ -194,7 +194,8 @@ async function pollLog() {
     if (r.ok) {
       const j = await r.json();
       if (logPid !== null && j.pid !== logPid) {        // BlurIt restarted or updated
-        logPid = j.pid; logAfter = 0; $("log").value += "--- BlurIt restarted ---\n"; setTimeout(pollLog, 0); return;
+        // the new instance re-reads the log file, so start the view fresh
+        logPid = j.pid; logAfter = 0; $("log").value = ""; setTimeout(pollLog, 0); return;
       }
       logPid = j.pid;
       if (j.lines.length) {
