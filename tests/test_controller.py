@@ -113,3 +113,51 @@ def test_listener_called_on_change_only():
     c.set_session(True)
     c.report_presence(True)
     assert [s.screen_on for s in seen] == [False, True]
+
+
+def test_camera_runs_in_auto_without_session_requirement():
+    c, _ = make(require_rustdesk_session=False)
+    assert c.state().camera_wanted
+    c.set_mode("off")
+    assert not c.state().camera_wanted
+
+
+def _race(dispatch):
+    import threading
+    import time
+
+    c, _ = make()
+    c._dispatching = False
+    if dispatch:
+        c = Controller(c.cfg, c.clock, dispatch_thread=True)
+    c.set_session(True)
+    applied = []
+    entered = threading.Event()
+
+    def slow_listener(st):
+        if st.screen_on and not applied:
+            entered.set()
+            time.sleep(0.3)           # camera callback stalls mid-apply
+        applied.append(st)
+
+    c.add_listener(slow_listener)
+    t = threading.Thread(target=c.report_presence, args=(True,))
+    t.start()
+    entered.wait(2)
+    c.set_mode("off")                 # web request lands meanwhile
+    t.join()
+    for _ in range(50):
+        if applied and not applied[-1].screen_on:
+            break
+        time.sleep(0.02)
+    return c, applied
+
+
+def test_states_applied_in_order_inline():
+    c, applied = _race(dispatch=False)
+    assert applied[-1].screen_on is False and applied[-1].input_blocked is False
+
+
+def test_states_applied_in_order_dispatch_thread():
+    c, applied = _race(dispatch=True)
+    assert applied[-1].screen_on is False and applied[-1].input_blocked is False

@@ -22,10 +22,13 @@ Failsafes (so nobody is ever locked out of their own computer):
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
+
+log = logging.getLogger(__name__)
 
 MODES = ("auto", "on", "off")
 
@@ -43,7 +46,12 @@ class State:
 
 
 class Controller:
-    def __init__(self, cfg, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, cfg, clock: Callable[[], float] = time.monotonic,
+                 dispatch_thread: bool = False):
+        """With ``dispatch_thread`` listeners run on one dedicated thread that
+        always applies the newest state; otherwise they run inline, serialized
+        by a lock. Either way an older state can never be applied after a newer
+        one."""
         self.cfg = cfg
         self.clock = clock
         self._lock = threading.RLock()
@@ -56,6 +64,12 @@ class Controller:
         self._viewers = 0
         self._listeners: list[Callable[[State], None]] = []
         self._last_state: State | None = None
+        self._notify_lock = threading.Lock()
+        self._dirty = threading.Event()
+        self._dispatching = dispatch_thread
+        if dispatch_thread:
+            threading.Thread(target=self._dispatch_loop, name="state-dispatch",
+                             daemon=True).start()
 
     # ---- inputs ------------------------------------------------------------
     def set_mode(self, mode: str, source: str = "") -> None:
@@ -144,12 +158,33 @@ class Controller:
             else:
                 self._block_started = None
 
-            camera = (not cfg.camera_only_when_needed or session
-                      or self._mode == "on" or self._viewers > 0)
+            camera = (not cfg.camera_only_when_needed or session or self._viewers > 0
+                      or self._mode == "on" or (self._mode == "auto" and session_ok))
             return State(self._mode, self._session, self._presence_now, age,
                          screen, blocked, reason, camera)
 
+    def refresh(self) -> None:
+        """Re-deliver the current state to listeners even if nothing changed."""
+        with self._notify_lock:
+            self._last_state = None
+        self._notify()
+
     def _notify(self) -> None:
+        if self._dispatching:
+            self._dirty.set()
+            return
+        with self._notify_lock:
+            self._apply_latest()
+
+    def _dispatch_loop(self) -> None:
+        while True:
+            self._dirty.wait()
+            self._dirty.clear()
+            with self._notify_lock:
+                self._apply_latest()
+
+    def _apply_latest(self) -> None:
+        # caller holds _notify_lock, so listeners see states strictly in order
         st = self.state()
         key = (st.mode, st.session_active, st.screen_on, st.input_blocked,
                st.camera_wanted, st.reason)
@@ -162,5 +197,4 @@ class Controller:
             try:
                 fn(st)
             except Exception:  # listeners must never break the controller
-                import logging
-                logging.getLogger(__name__).exception("listener failed")
+                log.exception("listener failed")

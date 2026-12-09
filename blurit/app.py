@@ -24,7 +24,7 @@ class App:
     def __init__(self, cfg: Config, config_path, simulate_session: bool | None = None):
         self.cfg = cfg
         self.config_path = config_path
-        self.controller = Controller(cfg)
+        self.controller = Controller(cfg, dispatch_thread=True)
         self.camera = Camera(cfg, self.controller)
         self.session = SessionWatcher(cfg, self.controller)
         if simulate_session is not None:
@@ -121,7 +121,7 @@ class App:
             self.web.start()
         if self.cfg.tray_icon:
             self._start_tray()
-        self._apply(self.controller.state())
+        self.controller.refresh()
         log.info("BlurIt %s running. Config: %s", __version__, self.config_path)
         try:
             self.overlay.run()
