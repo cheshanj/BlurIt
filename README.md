@@ -45,6 +45,23 @@ privacy mode by hand alongside BlurIt.
 
 Requirements: Windows 10 version 2004 or newer (Windows 11 is fine), Python 3.10+, a webcam, RustDesk and Tailscale.
 
+If Python isn't installed, get the 64-bit Windows installer from
+[python.org](https://www.python.org/downloads/windows/) and tick **Add
+python.exe to PATH**. (On managed PCs `winget` is often broken.)
+
+### Quick test without installing
+
+In a normal (not admin) PowerShell window, in the BlurIt folder:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m blurit --show-access   # control page link + unlock PIN
+.\.venv\Scripts\python -m blurit                 # runs with the log in this window
+```
+
+### Install to start at logon
+
 ```powershell
 git clone https://github.com/cheshanj/BlurIt.git
 cd BlurIt
@@ -62,7 +79,7 @@ Control page: http://100.x.y.z:8765/?token=...
 Unlock PIN:   123456
 ```
 
-Save both. To see them again: `.venv\Scripts\python -m blurit --show-access`.
+Save both. To see them again, run `.\.venv\Scripts\python -m blurit --show-access` in the BlurIt folder.
 Uninstall with `scripts\uninstall.ps1`.
 
 ## Use
