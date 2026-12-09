@@ -68,3 +68,21 @@ def test_web_auth_and_mode():
         assert code == 200 and body.startswith(b"\xff\xd8")
     finally:
         srv.stop()
+
+
+def test_pin_endpoint_requires_token():
+    port = free_port()
+    app = FakeApp(port)
+    srv = WebServer(app)
+    srv.start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(50):
+        if srv.urls:
+            break
+        time.sleep(0.05)
+    try:
+        assert req(base + "/api/pin")[0] == 401
+        code, body, _ = req(base + "/api/pin", headers={"Cookie": "blurit=secret"})
+        assert code == 200 and json.loads(body)["pin"] == "1"
+    finally:
+        srv.stop()
