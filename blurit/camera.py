@@ -79,16 +79,15 @@ class Camera(threading.Thread):
         found, jpegs = [], {}
         try:
             for i in range(self.SCAN_MAX):
-                frame = None
-                in_use = i == self.cfg.camera_index and self.latest()[1] is not None
-                if in_use:
-                    frame = self.latest()[1]
-                else:
+                frame = self.latest()[1] if i == self.cfg.camera_index else None
+                in_use = frame is not None
+                if not in_use:
                     with self._device_lock:
-                        cap = self._open_index(i)
-                        if cap is not None:
+                        capture = self._open_index(i)
+                        if capture is not None:
+                            cap, frame = capture
                             try:
-                                for _ in range(12):          # let exposure settle
+                                for _ in range(11):          # let exposure settle
                                     ok, f = cap.read()
                                     if ok and f is not None:
                                         frame = f
@@ -147,27 +146,31 @@ class Camera(threading.Thread):
         return out
 
     # ---- thread --------------------------------------------------------------
-    @staticmethod
-    def _open_index(index: int):
-        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(index, backend)
-        if not cap.isOpened():
-            cap.release()
-            cap = cv2.VideoCapture(index)
-        if not cap.isOpened():
-            cap.release()
-            return None
-        return cap
-
-    def _open(self):
-        with self._device_lock:
-            cap = self._open_index(self.cfg.camera_index)
-        if cap is None:
-            return None
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
-        cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
-        return cap
+    def _open_index(self, index: int) -> tuple[cv2.VideoCapture, np.ndarray] | None:
+        backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if sys.platform == "win32" else (cv2.CAP_ANY,)
+        for backend in backends:
+            cap = cv2.VideoCapture(index, backend)
+            usable = False
+            try:
+                if not cap.isOpened():
+                    continue
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
+                cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
+                for _ in range(12):
+                    if self._stop.is_set():
+                        return None
+                    ok, frame = cap.read()
+                    if ok and frame is not None:
+                        usable = True
+                        return cap, frame
+                    self._stop.wait(0.05)
+            except cv2.error:
+                log.debug("camera %d backend %d failed", index, backend, exc_info=True)
+            finally:
+                if not usable:
+                    cap.release()
+        return None
 
     def run(self) -> None:
         while not self._stop.is_set():
@@ -175,9 +178,15 @@ class Camera(threading.Thread):
             if self._stop.is_set():
                 break
             self._reopen.clear()
-            cap = self._open()
-            if cap is None:
-                self.error = f"cannot open camera {self.cfg.camera_index}"
+            index = self.cfg.camera_index
+            with self._device_lock:
+                capture = self._open_index(index)
+            if self._stop.is_set():
+                if capture is not None:
+                    capture[0].release()
+                break
+            if capture is None:
+                self.error = f"cannot read frames from camera {index}"
                 log.warning(self.error)
                 self._set_blocked(True)
                 # retry; meanwhile (fail closed) the privacy screen stays up
@@ -185,15 +194,20 @@ class Camera(threading.Thread):
                 if not self._wanted.is_set():
                     self._set_blocked(False)
                 continue
+            cap, first_frame = capture
             self.error = None
-            log.info("camera %d opened", self.cfg.camera_index)
+            log.info("camera %d opened", index)
             self.detector.reset()
             failures = 0
             period = 1.0 / max(1, self.cfg.camera_fps)
             try:
                 while self._wanted.is_set() and not self._stop.is_set() and not self._reopen.is_set():
                     t0 = time.monotonic()
-                    ok, frame = cap.read()
+                    if first_frame is not None:
+                        ok, frame = True, first_frame
+                        first_frame = None
+                    else:
+                        ok, frame = cap.read()
                     if not ok or frame is None:
                         failures += 1
                         if failures > 30:
