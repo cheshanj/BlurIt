@@ -15,9 +15,11 @@ Flow ("A/B" like a car update):
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -70,6 +72,16 @@ def _http_bytes(url: str, timeout: float = 120) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "BlurIt-updater"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+def parse_version(text: str) -> tuple[int, ...] | None:
+    m = re.search(r'__version__\s*=\s*["\']([0-9][0-9.]*)["\']', text or "")
+    return tuple(int(x) for x in m.group(1).split(".") if x) if m else None
+
+
+def local_version() -> tuple[int, ...]:
+    from . import __version__
+    return parse_version(f'__version__ = "{__version__}"') or (0,)
 
 
 def safe_extract(data: bytes, target: Path) -> None:
@@ -125,7 +137,7 @@ class Updater:
             "current": {"sha": cur, "short": cur[:7] if cur else None,
                         "message": self.current.get("message"), "date": self.current.get("date")},
             "latest": self.latest,
-            "available": bool(latest and latest != cur),
+            "available": bool(latest and latest != cur and (self.latest or {}).get("installable")),
             "state": self.state,
             "detail": self.detail,
             "checked_at": self.checked_at,
@@ -143,12 +155,30 @@ class Updater:
         try:
             data = _http_json(f"https://api.github.com/repos/{repo}/commits/{branch}")
             c = data["commit"]
-            self.latest = {"sha": data["sha"], "short": data["sha"][:7],
-                           "message": c["message"].splitlines()[0][:200],
-                           "date": c["committer"]["date"]}
+            sha = data["sha"]
+            latest = {"sha": sha, "short": sha[:7],
+                      "message": c["message"].splitlines()[0][:200],
+                      "date": c["committer"]["date"], "version": None, "installable": False,
+                      "why": ""}
+            try:
+                f = _http_json(f"https://api.github.com/repos/{repo}/contents/blurit/__init__.py?ref={sha}")
+                ver = parse_version(base64.b64decode(f.get("content", "")).decode("utf-8", "replace"))
+            except Exception:
+                ver = None
+            if ver is None:
+                latest["why"] = f"{branch} doesn't contain BlurIt yet"
+            elif ver < local_version():
+                latest["why"] = "older than the running version"
+            else:
+                latest["installable"] = True
+            if ver:
+                latest["version"] = ".".join(map(str, ver))
+            self.latest = latest
             self.checked_at = time.time()
             if not self._busy.locked():
-                self._set("update available" if self.status()["available"] else "up to date")
+                st = self.status()
+                self._set("update available" if st["available"] else
+                          "up to date" if not latest["why"] else "no update", latest["why"])
         except Exception as e:  # network, rate limit, branch missing...
             self._set("check failed", str(e))
         return self.status()

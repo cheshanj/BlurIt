@@ -167,7 +167,9 @@ function render(s) {
   $("warn").textContent = w.join(" ");
   const u = s.update || {};
   $("vcur").textContent = fmtVer(u.current) + " · v" + s.version;
-  $("vlatest").textContent = u.latest ? fmtVer(u.latest) + " on " + u.branch : "not checked yet";
+  $("vlatest").textContent = u.latest
+      ? fmtVer(u.latest) + (u.latest.version ? " · v" + u.latest.version : "") + " on " + u.branch
+      : "not checked yet";
   $("vstate").textContent = (u.state || "idle") + (u.detail ? " – " + u.detail : "");
   const busy = ["downloading", "installing requirements", "testing new version", "handing over"].includes(u.state);
   $("uinstall").disabled = !u.available || busy;
