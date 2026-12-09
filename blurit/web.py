@@ -125,6 +125,14 @@ def _make_handler(app):
             if url.path == "/api/pin":
                 log.info("unlock PIN viewed from web (%s)", self.client_address[0])
                 return self._json({"pin": app.cfg.unlock_pin})
+            if url.path.startswith("/api/cameras/") and url.path.endswith(".jpg"):
+                try:
+                    jpg = app.camera.scan_jpeg(int(url.path[len("/api/cameras/"):-4]))
+                except ValueError:
+                    jpg = None
+                if jpg is None:
+                    return self._json({"error": "not found"}, 404)
+                return self._send(200, jpg, "image/jpeg")
             if url.path == "/api/logs":
                 from .logbuf import ring, tail
                 try:
@@ -156,7 +164,24 @@ def _make_handler(app):
             if url.path == "/api/settings":
                 if not isinstance(body, dict):
                     return self._json({"error": "bad settings"}, 400)
-                app.change_settings(body)
+                try:
+                    app.change_settings(body)
+                except (ValueError, TypeError) as e:
+                    return self._json({"error": str(e)}, 400)
+                return self._json(app.status())
+            if url.path == "/api/lock":
+                log.warning("lock requested from web (%s)", self.client_address[0])
+                app.lock_now("web")
+                return self._json(app.status())
+            if url.path == "/api/pin":
+                try:
+                    pin = app.change_pin(None if body.get("random") else body.get("pin"))
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json({"error": str(e)}, 400)
+                log.info("unlock PIN changed from web (%s)", self.client_address[0])
+                return self._json({"pin": pin})
+            if url.path == "/api/cameras/scan":
+                app.camera.start_scan()
                 return self._json(app.status())
             if url.path == "/api/update/check":
                 app.updater.check()

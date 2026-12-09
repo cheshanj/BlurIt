@@ -36,6 +36,10 @@ class Camera(threading.Thread):
         self.present = False
         self.blocked = False
         self._covered_since: float | None = None
+        self._reopen = threading.Event()
+        self._device_lock = threading.Lock()    # one opener per device at a time
+        self._scan: dict = {"state": "idle", "found": [], "time": None}
+        self._scan_jpegs: dict[int, bytes] = {}
 
     # ---- control -------------------------------------------------------------
     def set_wanted(self, wanted: bool) -> None:
@@ -44,6 +48,69 @@ class Camera(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
         self._wanted.set()
+        self._reopen.set()
+
+    def reopen(self) -> None:
+        """Close and reopen the camera, e.g. after camera_index changed."""
+        self._reopen.set()
+
+    # ---- finding cameras ----------------------------------------------------------
+    SCAN_MAX = 6
+    SCAN_KEEP_SECONDS = 300   # thumbnails stay in memory this long, never on disk
+
+    def scan_status(self) -> dict:
+        sc = self._scan
+        if sc["time"] and time.time() - sc["time"] > self.SCAN_KEEP_SECONDS and sc["state"] == "done":
+            self._scan = sc = {"state": "idle", "found": [], "time": None}
+            self._scan_jpegs = {}
+        return {"state": sc["state"], "found": sc["found"], "current": self.cfg.camera_index}
+
+    def scan_jpeg(self, index: int) -> bytes | None:
+        return self._scan_jpegs.get(index)
+
+    def start_scan(self) -> bool:
+        if self._scan["state"] == "scanning":
+            return False
+        self._scan = {"state": "scanning", "found": [], "time": None}
+        threading.Thread(target=self._run_scan, name="camera-scan", daemon=True).start()
+        return True
+
+    def _run_scan(self) -> None:
+        found, jpegs = [], {}
+        try:
+            for i in range(self.SCAN_MAX):
+                frame = None
+                in_use = i == self.cfg.camera_index and self.latest()[1] is not None
+                if in_use:
+                    frame = self.latest()[1]
+                else:
+                    with self._device_lock:
+                        cap = self._open_index(i)
+                        if cap is not None:
+                            try:
+                                for _ in range(12):          # let exposure settle
+                                    ok, f = cap.read()
+                                    if ok and f is not None:
+                                        frame = f
+                            finally:
+                                cap.release()
+                if frame is None:
+                    continue
+                grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                mean, std = cv2.meanStdDev(grey)
+                blank = float(std[0][0]) < self.cfg.covered_contrast or float(mean[0][0]) < self.cfg.covered_brightness
+                h, w = frame.shape[:2]
+                thumb = cv2.resize(frame, (320, max(1, int(h * 320 / w))))
+                ok, buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    jpegs[i] = buf.tobytes()
+                found.append({"index": i, "width": w, "height": h, "blank": blank, "in_use": in_use})
+            log.info("camera scan: %s", ", ".join(
+                f"#{c['index']} {c['width']}x{c['height']}{' blank' if c['blank'] else ''}" for c in found) or "none found")
+        except Exception:
+            log.exception("camera scan failed")
+        self._scan_jpegs = jpegs
+        self._scan = {"state": "done", "found": found, "time": time.time()}
 
     def _set_blocked(self, blocked: bool) -> None:
         if blocked != self.blocked:
@@ -80,13 +147,22 @@ class Camera(threading.Thread):
         return out
 
     # ---- thread --------------------------------------------------------------
-    def _open(self):
+    @staticmethod
+    def _open_index(index: int):
         backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(self.cfg.camera_index, backend)
+        cap = cv2.VideoCapture(index, backend)
         if not cap.isOpened():
             cap.release()
-            cap = cv2.VideoCapture(self.cfg.camera_index)
+            cap = cv2.VideoCapture(index)
         if not cap.isOpened():
+            cap.release()
+            return None
+        return cap
+
+    def _open(self):
+        with self._device_lock:
+            cap = self._open_index(self.cfg.camera_index)
+        if cap is None:
             return None
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
@@ -98,23 +174,24 @@ class Camera(threading.Thread):
             self._wanted.wait()
             if self._stop.is_set():
                 break
+            self._reopen.clear()
             cap = self._open()
             if cap is None:
                 self.error = f"cannot open camera {self.cfg.camera_index}"
                 log.warning(self.error)
                 self._set_blocked(True)
                 # retry; meanwhile (fail closed) the privacy screen stays up
-                self._stop.wait(5)
+                self._reopen.wait(5)
                 if not self._wanted.is_set():
                     self._set_blocked(False)
                 continue
             self.error = None
-            log.info("camera opened")
+            log.info("camera %d opened", self.cfg.camera_index)
             self.detector.reset()
             failures = 0
             period = 1.0 / max(1, self.cfg.camera_fps)
             try:
-                while self._wanted.is_set() and not self._stop.is_set():
+                while self._wanted.is_set() and not self._stop.is_set() and not self._reopen.is_set():
                     t0 = time.monotonic()
                     ok, frame = cap.read()
                     if not ok or frame is None:
@@ -143,7 +220,7 @@ class Camera(threading.Thread):
                     with self._frame_lock:
                         self._frame = frame
                         self._frame_id += 1
-                    self.controller.report_presence(present)
+                    self.controller.report_presence(present, usable=not self.detector.covered)
                     dt = time.monotonic() - t0
                     if dt < period:
                         time.sleep(period - dt)
@@ -154,7 +231,7 @@ class Camera(threading.Thread):
                     self._frame_id += 1
                 self.present = False
                 self._covered_since = None
-                self.controller.report_presence(False)
+                self.controller.report_presence(False, usable=False)
                 if not self._wanted.is_set() or self._stop.is_set():
                     # closed on purpose: not a blocked camera
                     self._set_blocked(False)

@@ -13,7 +13,12 @@ you keep full control.
 - **Auto / On / Off** override from a small web page, the tray icon, or a hotkey sent through RustDesk
 - **Live camera view** for you on the web page
 - **Small live camera preview** on the privacy screen, so onlookers know they're on camera (only shown while the camera is actually giving a picture)
-- **Five privacy screen designs**: Midnight, Clock, Do not disturb, Light and Blackout, picked on the web page
+- **Six privacy screen designs**: Midnight, Clock, Do not disturb, Light, Frosted glass (a heavy live blur of the real desktop) and Blackout, picked on the web page
+- **No gap when you connect**: the screen goes up the moment a session starts and only comes down once the camera has had a clear look
+- **Schedule**: keep the privacy screen up during set hours, even before you connect
+- **Heads-up in your RustDesk view**: a small badge (with a camera thumbnail) tells you the privacy screen is on and why. It sits under the privacy screen, so only you see it
+- **Camera picker** with a picture from each camera, and **sensitivity / hold time** sliders on the page
+- **Lock PC** button and **change PIN** on the page
 - **Nothing is recorded.** Frames live in memory only and are never written to disk.
 - **Over-the-air updates** from the web page, switched over without taking the privacy screen down
 - **Log view** on the web page with a Copy button
@@ -28,6 +33,8 @@ you keep full control.
 | Input blocking | Low-level keyboard and mouse hooks drop every event that is **not** flagged as injected. RustDesk replays your input with `SendInput`, which Windows flags as injected (`LLKHF_INJECTED` / `LLMHF_INJECTED`), so only the physical devices are blocked. |
 | Mouse pointer | Hidden on the local screens while the privacy screen is up (Magnification API `MagShowSystemCursor`). RustDesk draws your pointer in the viewer itself, so you keep it. |
 | Control page | Plain HTTP on the Tailscale address only (plus localhost), protected by a random token. Tailscale encrypts the traffic. |
+| Heads-up badge | A small click-through window that is *not* excluded from capture, kept directly under each monitor's privacy screen in the z-order. People at the PC can't see it; RustDesk, which sees through the privacy screen, shows it on top of the desktop. |
+| Frosted glass | Every 1.5 s it captures what's under the privacy screen (which capture skips), shrinks it 48 times, blurs and darkens it. Nothing readable survives; it stays in memory only. |
 | Supervisor | `python -m blurit` starts a small supervisor that runs the app as a worker. It restarts the worker if it crashes, locking Windows first if a session was active, and it performs updates. |
 
 ### Why not RustDesk's built-in privacy mode?
@@ -120,8 +127,23 @@ the tray icon's **Open control page**, run `.\.venv\Scripts\python -m blurit --s
 in the BlurIt folder, or copy `web_token` from `%APPDATA%\BlurIt\config.json`.
 
 The page has a sidebar with **Overview** (camera and status), **Privacy screen**
-(design and preview), **Settings**, **Updates** and **Log**. The Auto/On/Off
-switch and the privacy status stay at the top of every section.
+(design and preview), **Schedule**, **Camera & detection**, **Settings**,
+**Updates** and **Log**. The Auto/On/Off switch, the privacy status and a
+**Lock PC** button stay at the top of every section.
+
+- **Schedule**: rows of days plus start and end times. During those hours Auto
+  keeps the privacy screen up even before you connect (and, if you leave the
+  option on, blocks the local keyboard and mouse; the PIN still unlocks). If
+  someone at the PC switches it off with the PIN, your next RustDesk session
+  starts protected again.
+- **Cover the screen the moment I connect** (on by default): a new session
+  starts covered, and the screen only comes down once the camera has had a
+  clear, usable view for 3 seconds.
+- **Camera & detection**: what triggers the screen (a person, a person or
+  lasting motion, or any motion), motion sensitivity, how long motion must last
+  and how long the screen stays up. **Find cameras** tries each camera and
+  shows a picture from each, flagging blank ones; pick the one to use.
+- **Change PIN** next to the unlock PIN on the Overview.
 
 - **Auto**: privacy screen while you're connected *and* someone is detected.
 - **On**: privacy screen now (input is blocked only while a RustDesk session is connected).
@@ -165,7 +187,13 @@ save to it directly. For other keys, edit the file and restart the BlurIt task.
 | `latch` | `false` | keep the screen on once triggered until switched off |
 | `hide_cursor` | `true` | hide the mouse pointer on the local screens while covered |
 | `show_camera_preview` | `true` | small live camera preview on the privacy screen (only while the camera works) |
-| `overlay_theme` | `midnight` | privacy screen design: `midnight`, `clock`, `notice`, `light` or `blackout` |
+| `overlay_theme` | `midnight` | privacy screen design: `midnight`, `clock`, `notice`, `light`, `frosted` or `blackout` |
+| `heads_up` | `true` | badge in your RustDesk view while the privacy screen is on |
+| `start_covered` | `true` | cover the screen from the start of a session until the camera looks clear |
+| `start_clear_seconds` | `3` | how long the camera must look clear at the start of a session |
+| `schedule_enabled` | `false` | use the schedule |
+| `schedule` | Mon–Fri 08:00–18:00 | list of `{"days": [0..6], "start": "HH:MM", "end": "HH:MM"}`, Monday = 0 |
+| `schedule_blocks_input` | `true` | also block local input during scheduled hours |
 | `overlay_message` | `This computer is being used remotely.` | text under the title |
 | `update_branch` | `main` | branch that updates come from |
 | `camera_index` | `0` | which webcam |
@@ -201,3 +229,6 @@ need testing on a real machine. See the checklist below.
 7. With the privacy screen on, the local mouse pointer is hidden, but you still see and use your pointer in RustDesk.
 8. Turn the camera preview off on the web page: it disappears from the privacy screen. Pick another design: the screen changes right away.
 9. Disconnect RustDesk: about 30 s later Windows locks and the privacy screen comes down. Reconnect, sign in, and check the log on the page.
+10. Connect with nobody in front of the camera: the screen is up from the first second and comes down about 3 s after the camera starts.
+11. With the privacy screen on, look at your RustDesk window: a "Privacy screen on" badge shows at the top. Look at the PC's monitors: no badge.
+12. Turn on the schedule for the current hour: the screen goes up without a session. Type the PIN at the PC: it comes down.

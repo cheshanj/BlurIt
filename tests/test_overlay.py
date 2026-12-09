@@ -88,3 +88,31 @@ def test_pump_survives_a_failing_call(overlay):
     o.root.after(120, o.root.quit)
     o.root.mainloop()
     assert seen == [1, 2]
+
+
+def test_heads_up_badge_follows_the_privacy_screen(overlay):
+    o = overlay
+    assert not o._badges_shown
+    o._set_visible(True)
+    assert o._badges_shown and len(o._badges) == len(o._screens)
+    o._set_heads_text("Privacy screen on \u00b7 someone detected")
+    assert o._badges[0].text.endswith("someone detected")
+    o.cfg.heads_up = False
+    o._sync_badges()
+    assert not o._badges_shown
+    o.cfg.heads_up = True
+    o._sync_badges()
+    o._set_visible(False)
+    assert not o._badges_shown
+
+
+def test_frost_hides_detail():
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (1920, 1080), "white")
+    d = ImageDraw.Draw(img)
+    for y in range(0, 1080, 14):                     # lines of "text"
+        d.line((40, y, 1880, y), fill="black", width=3)
+    out = ov.frost(img, (960, 540))
+    assert out.size == (960, 540)
+    px = [out.getpixel((480, y))[0] for y in range(200, 340)]
+    assert max(px) - min(px) < 12                     # the lines are gone: an even grey

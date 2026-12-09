@@ -11,6 +11,7 @@ class Clock:
 
 
 def make(**kw):
+    kw.setdefault("start_covered", False)   # tested on its own below
     cfg = Config(unlock_pin="1234", web_token="x", **kw)
     clock = Clock()
     return Controller(cfg, clock), clock
@@ -222,3 +223,124 @@ def test_seed_from_handoff_holds_screen():
     assert st.screen_on and st.input_blocked
     clock.t += 16
     assert not c.state().screen_on
+
+
+# ---- covered from the first second of a session --------------------------------
+def test_start_covered_until_camera_sees_clear():
+    c, clock = make(start_covered=True)
+    assert not c.state().screen_on
+    c.set_session(True)
+    st = c.state()
+    assert st.screen_on and st.input_blocked and "checking" in st.reason
+    c.report_presence(False)                  # first clear frame
+    for _ in range(4):
+        clock.t += 0.5
+        c.report_presence(False)
+    assert c.state().screen_on                # not clear for long enough yet
+    for _ in range(3):
+        clock.t += 0.5
+        c.report_presence(False)
+    assert not c.state().screen_on            # 3 s of clear frames: comes down
+
+
+def test_start_covered_ignores_dark_frames_and_restarts_on_presence():
+    c, clock = make(start_covered=True)
+    c.set_session(True)
+    for _ in range(5):
+        c.report_presence(False, usable=False)   # covered / blank camera
+        clock.t += 1
+    assert c.state().screen_on
+    c.report_presence(False)
+    clock.t += 0.5
+    c.report_presence(True)                   # someone walks in
+    for _ in range(5):
+        clock.t += 0.5
+        c.report_presence(False)
+    assert c.state().screen_on                # within hold, and clear timer restarted
+
+
+def test_start_covered_needs_fresh_frames():
+    c, clock = make(start_covered=True)
+    c.set_session(True)
+    c.report_presence(False)                  # one clear frame, then the camera stalls
+    clock.t += 5
+    c.tick()
+    assert c.state().screen_on                # no frames: stays covered
+    c.report_presence(False)                  # frames resume: the clear timer starts over
+    assert c.state().screen_on
+    for _ in range(4):
+        clock.t += 0.8
+        c.report_presence(False)
+    assert not c.state().screen_on
+
+
+def test_start_covered_rearms_on_next_session():
+    c, clock = make(start_covered=True)
+    c.set_session(True)
+    for _ in range(8):
+        c.report_presence(False)
+        clock.t += 0.5
+    assert not c.state().screen_on
+    c.set_session(False)
+    clock.t += 31
+    c.tick()
+    c.set_session(True)
+    assert c.state().screen_on
+
+
+# ---- scheduled privacy --------------------------------------------------------
+import datetime as _dt  # noqa: E402
+
+
+def make_sched(when, **kw):
+    kw.setdefault("start_covered", False)
+    cfg = Config(unlock_pin="1234", web_token="x", schedule_enabled=True,
+                 schedule=[{"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "18:00"}], **kw)
+    clock = Clock()
+    now = {"t": when}
+    c = Controller(cfg, clock, wallclock=lambda: now["t"], h24=False)
+    return c, clock, now
+
+
+def test_schedule_covers_before_connecting():
+    c, clock, now = make_sched(_dt.datetime(2026, 12, 9, 9, 30))   # a Wednesday
+    st = c.state()
+    assert st.screen_on and st.scheduled and st.input_blocked
+    assert st.reason == "scheduled privacy until 6:00 PM"
+    c.set_session(True)
+    assert c.state().screen_on                # stays up as you connect: no gap
+    now["t"] = _dt.datetime(2026, 12, 9, 18, 0)
+    st = c.state()
+    assert not st.screen_on and not st.scheduled
+
+
+def test_schedule_off_hours_and_weekend():
+    c, _, now = make_sched(_dt.datetime(2026, 12, 9, 7, 59))
+    assert not c.state().screen_on
+    now["t"] = _dt.datetime(2026, 12, 12, 10, 0)   # Saturday
+    assert not c.state().screen_on
+
+
+def test_schedule_input_blocking_optional_and_manual_off_wins():
+    c, _, now = make_sched(_dt.datetime(2026, 12, 9, 10, 0), schedule_blocks_input=False)
+    st = c.state()
+    assert st.screen_on and not st.input_blocked
+    c.set_mode("off")
+    assert not c.state().screen_on
+
+
+def test_pin_off_without_session_resets_on_next_session():
+    c, _, now = make_sched(_dt.datetime(2026, 12, 9, 10, 0))
+    c.pin_unlocked()                          # owner at the PC
+    assert not c.state().screen_on
+    c.set_session(True)                       # later, you connect remotely
+    st = c.state()
+    assert st.mode == "auto" and st.screen_on
+
+
+def test_remote_off_during_session_is_kept():
+    c, _, now = make_sched(_dt.datetime(2026, 12, 9, 10, 0))
+    c.set_session(True)
+    c.set_mode("off", source="web")
+    c.set_session(True)
+    assert c.state().mode == "off"

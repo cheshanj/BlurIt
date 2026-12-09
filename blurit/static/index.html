@@ -106,6 +106,41 @@
   .mock .band { position:absolute; left:0; right:0; height:8px;
                 background:repeating-linear-gradient(135deg, var(--stripe) 0 5px, #15120a 5px 9px); }
   .mock .band.t { top:0; } .mock .band.b { bottom:0; }
+  .mock .frost { position:absolute; inset:-8px; filter:blur(7px) brightness(.62);
+                 background:radial-gradient(circle at 22% 30%, #4f6bd8 0, transparent 36%), radial-gradient(circle at 78% 32%, #d0803f 0, transparent 34%),
+                            radial-gradient(circle at 55% 88%, #3fa37f 0, transparent 40%), linear-gradient(#cfd6e4 0 18%, #2a3242 18%); }
+  .mock .mi, .mock .mt, .mock .mm, .mock .mp:not(.corner), .mock .mclock { position:relative; }
+
+  .topright { display:flex; gap:10px; align-items:center; }
+  .lockbtn { display:flex; gap:7px; align-items:center; padding:9px 14px; font-weight:600; }
+  .lockbtn svg { width:16px; height:16px; }
+  .rule { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px 0; border-top:1px solid var(--line); }
+  .rule:first-child { border-top:0; padding-top:0; }
+  .days { display:flex; gap:4px; }
+  .days button { width:42px; padding:6px 0; font-size:13px; color:var(--mute); }
+  .days button.on { background:var(--auto); border-color:var(--auto); color:#fff; }
+  input[type=time], input[type=text], select { font:inherit; color:var(--fg); background:var(--card2); border:1px solid var(--line);
+         border-radius:9px; padding:6px 10px; color-scheme:dark; }
+  .rule .to { color:var(--mute); }
+  .rule .rm { margin-left:auto; padding:6px 12px; color:var(--mute); }
+  .field { display:grid; gap:6px; padding:12px 0; border-top:1px solid var(--line); }
+  .field:first-of-type { border-top:0; padding-top:0; }
+  .field .lab { display:flex; justify-content:space-between; gap:10px; }
+  .field output { color:#c7d2fe; font-variant-numeric:tabular-nums; }
+  .field small { color:var(--mute); }
+  input[type=range] { width:100%; accent-color:var(--auto); }
+  .cams { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:12px; margin-top:14px; }
+  .camtile { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:8px; display:grid; gap:6px; font-size:13px; }
+  .camtile.cur { border-color:var(--auto); }
+  .camtile img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:6px; background:#000; }
+  .camtile .bad { color:var(--warn); }
+  .camtile button { padding:5px 0; }
+  .pinin { width:100%; font:600 22px Consolas, monospace; letter-spacing:6px; text-align:center; padding:10px; margin:8px 0; }
+
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px); opacity:0; pointer-events:none;
+           background:#2a1f12; color:#ffd58a; border:1px solid #6b4e1f; border-radius:10px; padding:10px 16px; z-index:20;
+           transition:opacity .2s, transform .2s; max-width:min(560px, 90vw); }
+  .toast.show { opacity:1; transform:translateX(-50%); }
 
   /* ---- dialog */
   .modal { position:fixed; inset:0; background:rgba(1,4,9,.72); display:none; place-items:center; z-index:10; padding:20px; }
@@ -144,6 +179,8 @@
     <nav>
       <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</a>
       <a href="#design" data-tab="design"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Privacy screen</a>
+      <a href="#schedule" data-tab="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</a>
+      <a href="#detection" data-tab="detection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>Camera &amp; detection</a>
       <a href="#settings" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</a>
       <a href="#software" data-tab="software"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Updates<span class="dot" id="updot"></span></a>
       <a href="#log" data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Log</a>
@@ -154,8 +191,11 @@
   <div class="content">
     <header class="top">
       <div class="state"><span id="badge" class="badge">…</span><span class="why" id="whytop"></span><span id="conn"></span></div>
-      <div class="seg" role="group" aria-label="Privacy screen mode">
-        <button data-m="auto">Auto</button><button data-m="on">On</button><button data-m="off">Off</button>
+      <div class="topright">
+        <div class="seg" role="group" aria-label="Privacy screen mode">
+          <button data-m="auto">Auto</button><button data-m="on">On</button><button data-m="off">Off</button>
+        </div>
+        <button class="lockbtn" id="lockbtn" title="Lock Windows on the BlurIt PC now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Lock PC</button>
       </div>
     </header>
 
@@ -174,7 +214,7 @@
               <dt>RustDesk</dt><dd id="session">–</dd>
               <dt>Camera</dt><dd id="presence">–</dd>
               <dt>Local input</dt><dd id="input">–</dd>
-              <dt>Unlock PIN</dt><dd><span id="pin" class="pin">••••••</span><button class="linkbtn" id="pinbtn">Show</button></dd>
+              <dt>Unlock PIN</dt><dd><span id="pin" class="pin">••••••</span><button class="linkbtn" id="pinbtn">Show</button><button class="linkbtn" id="pinchange">Change</button></dd>
             </dl>
             <div class="warn" id="warn" style="margin-top:14px"></div>
             <div class="hint" style="margin-top:14px">Auto turns the privacy screen on while you're connected with RustDesk and the camera sees someone.
@@ -196,9 +236,57 @@
         </div>
       </section>
 
+      <section class="tab" id="tab-schedule">
+        <h2>Schedule</h2>
+        <p class="lead">Keep the privacy screen up during set hours, even before you connect. Connect any time inside those hours and you're already covered.</p>
+        <div class="card toggles">
+          <label><input type="checkbox" data-s="schedule_enabled"><span>Use the schedule<small>In Auto mode the privacy screen is up during these hours. On and Off still override it.</small></span></label>
+          <label><input type="checkbox" data-s="schedule_blocks_input"><span>Also block the local keyboard and mouse during these hours<small>Your PIN still unlocks at the PC, and you can switch it off from RustDesk.</small></span></label>
+        </div>
+        <div class="card">
+          <h3>Hours</h3>
+          <div id="rules"></div>
+          <div class="btns"><button id="addrule">Add hours</button><button id="saverules" class="primary" disabled>Save schedule</button></div>
+          <div class="hint" style="margin-top:12px">An end before the start runs overnight, for example 10:00 PM to 6:00 AM. The same start and end covers the whole day.</div>
+        </div>
+        <div class="card toggles">
+          <h3>When you connect</h3>
+          <label><input type="checkbox" data-s="start_covered"><span>Cover the screen the moment I connect<small>It goes up straight away while the camera starts, and comes down once the camera has had a clear look for 3 seconds. No gap.</small></span></label>
+        </div>
+      </section>
+
+      <section class="tab" id="tab-detection">
+        <h2>Camera &amp; detection</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Detection</h3>
+            <div class="field"><div class="lab"><span>Turn the screen on for</span></div>
+              <select data-n="trigger">
+                <option value="person_or_motion">A person, or motion that keeps going</option>
+                <option value="person">A person only</option>
+                <option value="motion">Any motion</option>
+              </select></div>
+            <div class="field"><div class="lab"><span>Motion sensitivity</span><output id="o-sens"></output></div>
+              <input type="range" id="sens" min="1" max="10" step="1">
+              <small>Higher reacts to smaller movements. The camera view shows how much of the picture is moving.</small></div>
+            <div class="field"><div class="lab"><span>Motion must last</span><output id="o-sustain"></output></div>
+              <input type="range" data-n="motion_sustain_seconds" min="0" max="10" step="0.5"></div>
+            <div class="field"><div class="lab"><span>Keep the screen on after the last detection</span><output id="o-hold"></output></div>
+              <input type="range" data-n="hold_seconds" min="3" max="120" step="1"></div>
+          </div>
+          <div class="card">
+            <h3>Camera</h3>
+            <div class="row" style="margin:0"><span id="curcam">Using camera 0</span><button id="scan">Find cameras</button></div>
+            <div class="cams" id="cams"></div>
+            <div class="hint" style="margin-top:12px">Pictures from the search stay in memory for 5 minutes and are never saved.</div>
+          </div>
+        </div>
+      </section>
+
       <section class="tab" id="tab-settings">
         <h2>Settings</h2>
         <div class="card toggles">
+          <label><input type="checkbox" data-s="heads_up"><span>Show a heads-up in my RustDesk view<small>A small badge at the top of the screen tells you the privacy screen is on and why. It sits under the privacy screen, so only your RustDesk view shows it.</small></span></label>
           <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer on the privacy screen<small>Your pointer in RustDesk is not affected.</small></span></label>
           <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>After 30 seconds without a connection, then the privacy screen comes down.</small></span></label>
           <label><input type="checkbox" data-s="latch"><span>Keep the privacy screen on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
@@ -231,6 +319,7 @@
     </div>
   </div>
 </div>
+<div class="toast" id="toast" role="status"></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle">
   <div class="dialog">
     <h3 id="mtitle"></h3>
@@ -252,10 +341,14 @@ async function post(path, body) {
   }
   else render(j);
 }
-function alertLine(t) { $("warn").textContent = t; }
+let toastTimer = null;
+function alertLine(t) {
+  $("toast").textContent = t; $("toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 6000);
+}
 
 // ---- sections (sidebar)
-const TABS = ["overview", "design", "settings", "software", "log"];
+const TABS = ["overview", "design", "schedule", "detection", "settings", "software", "log"];
 let currentTab = null;
 function showTab() {
   const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
@@ -302,6 +395,100 @@ function hidePin() { $("pin").textContent = "••••••"; $("pinbtn").te
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => post("api/mode", {mode: b.dataset.m}));
 document.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => post("api/settings", {[cb.dataset.s]: cb.checked}));
 $("ucheck").onclick = () => post("api/update/check");
+
+// ---- lock now and PIN change
+$("lockbtn").onclick = () => openDialog("Lock the PC now?",
+  "<p>Windows on the BlurIt PC locks right away. You can sign back in through RustDesk.</p>",
+  [{text: "Cancel", onClick: closeDialog},
+   {text: "Lock now", primary: true, onClick: () => { closeDialog(); post("api/lock"); }}]);
+$("pinchange").onclick = () => {
+  openDialog("Change the unlock PIN",
+    `<p>4 to 12 digits. It's what someone at the PC types, followed by Enter, to unlock.</p>
+     <input class="pinin" id="newpin" inputmode="numeric" maxlength="12" autocomplete="off"><p id="pinerr" class="warn"></p>`,
+    [{text: "Cancel", onClick: closeDialog},
+     {text: "Make a random one", onClick: () => savePin({random: true})},
+     {text: "Save PIN", primary: true, onClick: () => savePin({pin: $("newpin").value})}]);
+  setTimeout(() => $("newpin").focus(), 0);
+};
+async function savePin(body) {
+  const r = await fetch("api/pin", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $("pinerr").textContent = j.error || "Couldn't change the PIN."; return; }
+  openDialog("PIN changed", `<p>The new unlock PIN is</p><div class="what pin" style="font-size:22px;text-align:center">${esc(j.pin)}</div>`,
+    [{text: "Done", primary: true, onClick: closeDialog}]);
+  hidePin();
+}
+
+// ---- detection settings
+const SENS = lvl => 0.08 * Math.pow(0.62, lvl - 1);           // level 1..10 -> share of the picture
+const sensLevel = f => Math.min(10, Math.max(1, Math.round(1 + Math.log(f / 0.08) / Math.log(0.62))));
+const fmtS = v => (v < 10 ? (+v).toFixed(1).replace(/\.0$/, "") : Math.round(v)) + " s";
+function showDetect(set) {
+  const lvl = +$("sens").value;
+  $("o-sens").textContent = lvl + " · motion over " + (SENS(lvl) * 100).toFixed(SENS(lvl) < 0.01 ? 2 : 1) + "% of the picture";
+  $("o-sustain").textContent = fmtS(document.querySelector('[data-n="motion_sustain_seconds"]').value);
+  $("o-hold").textContent = fmtS(document.querySelector('[data-n="hold_seconds"]').value);
+}
+let editing = null;   // don't move a slider under the user's finger
+document.querySelectorAll("input[type=range]").forEach(el => {
+  el.oninput = () => { editing = el; showDetect(); };
+  el.onchange = () => {
+    editing = null;
+    if (el.id === "sens") post("api/settings", {motion_min_area_fraction: +SENS(+el.value).toFixed(5)});
+    else post("api/settings", {[el.dataset.n]: +el.value});
+  };
+});
+document.querySelector('[data-n="trigger"]').onchange = e => post("api/settings", {trigger: e.target.value});
+
+// ---- camera picker
+$("scan").onclick = () => post("api/cameras/scan");
+let camsKey = "";
+function renderCams(c, current) {
+  $("curcam").textContent = "Using camera " + current;
+  $("scan").disabled = c.state === "scanning";
+  $("scan").textContent = c.state === "scanning" ? "Looking…" : "Find cameras";
+  const key = JSON.stringify([c.state, c.found, current]);
+  if (key === camsKey) return;
+  camsKey = key;
+  if (c.state === "scanning") { $("cams").innerHTML = '<div class="hint">Trying each camera. This takes a few seconds.</div>'; return; }
+  if (c.state !== "done") { $("cams").innerHTML = ""; return; }
+  if (!c.found.length) { $("cams").innerHTML = '<div class="hint">No cameras found.</div>'; return; }
+  const t = Date.now();
+  $("cams").innerHTML = c.found.map(f => `<div class="camtile${f.index === current ? " cur" : ""}">
+      <img src="api/cameras/${f.index}.jpg?t=${t}" alt="">
+      <b>Camera ${f.index}</b><span>${f.width}×${f.height}${f.blank ? ' · <span class="bad">blank picture</span>' : ""}</span>
+      ${f.index === current ? "<span>In use</span>" : `<button data-cam="${f.index}">Use this camera</button>`}</div>`).join("");
+  $("cams").querySelectorAll("[data-cam]").forEach(b => b.onclick = () => post("api/settings", {camera_index: +b.dataset.cam}));
+}
+
+// ---- schedule editor
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let rules = null, rulesDirty = false;
+function ruleRow(r, i) {
+  return `<div class="rule" data-i="${i}">
+    <div class="days">${DAYS.map((d, k) => `<button data-d="${k}" class="${r.days.includes(k) ? "on" : ""}">${d}</button>`).join("")}</div>
+    <input type="time" data-f="start" value="${esc(r.start)}"><span class="to">to</span><input type="time" data-f="end" value="${esc(r.end)}">
+    <button class="rm" title="Remove">Remove</button></div>`;
+}
+function drawRules() {
+  $("rules").innerHTML = rules.length ? rules.map(ruleRow).join("") : '<div class="hint">No hours yet. Add some.</div>';
+  $("rules").querySelectorAll(".rule").forEach(row => {
+    const r = rules[+row.dataset.i];
+    row.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
+      const d = +b.dataset.d; r.days = r.days.includes(d) ? r.days.filter(x => x !== d) : [...r.days, d].sort();
+      b.classList.toggle("on"); markRules();
+    });
+    row.querySelectorAll("input[type=time]").forEach(inp => inp.onchange = () => { r[inp.dataset.f] = inp.value; markRules(); });
+    row.querySelector(".rm").onclick = () => { rules.splice(+row.dataset.i, 1); drawRules(); markRules(); };
+  });
+}
+function markRules() { rulesDirty = true; $("saverules").disabled = false; }
+$("addrule").onclick = () => { rules.push({days: [0, 1, 2, 3, 4], start: "08:00", end: "18:00"}); drawRules(); markRules(); };
+$("saverules").onclick = async () => {
+  if (rules.some(r => !r.days.length || !r.start || !r.end)) { alertLine("Each row needs at least one day and both times."); return; }
+  rulesDirty = false; $("saverules").disabled = true;
+  await post("api/settings", {schedule: rules});
+};
 // ---- in-page dialog (no browser pop-ups)
 let lastStatus = null, updateWatch = null;
 function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
@@ -389,7 +576,7 @@ function mockHtml(t) {
              <div class="mm" style="color:${t.text_color}">This computer is being used remotely.</div>
              <div class="mp" style="border-color:${t.frame_color}"></div>`;
   }
-  return `<div class="mock" style="${bg}">${bands}${inner}</div>`;
+  return `<div class="mock" style="${bg}">${t.frosted ? '<div class="frost"></div>' : ""}${bands}${inner}</div>`;
 }
 function renderDesigns(s) {
   const box = $("designs");
@@ -430,6 +617,16 @@ function render(s) {
     const cb = document.querySelector(`[data-s="${k}"]`); if (cb) cb.checked = v;
   }
   renderDesigns(s);
+  const st = s.settings || {};
+  if (!rulesDirty && st.schedule) { const k = JSON.stringify(st.schedule); if (k !== JSON.stringify(rules)) { rules = JSON.parse(k); drawRules(); } }
+  if (st.motion_min_area_fraction !== undefined && editing === null) {
+    $("sens").value = sensLevel(st.motion_min_area_fraction);
+    document.querySelector('[data-n="motion_sustain_seconds"]').value = st.motion_sustain_seconds;
+    document.querySelector('[data-n="hold_seconds"]').value = st.hold_seconds;
+    const tr = document.querySelector('[data-n="trigger"]'); if (document.activeElement !== tr) tr.value = st.trigger;
+    showDetect();
+  }
+  if (s.cameras) renderCams(s.cameras, st.camera_index);
   const w = [];
   if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer).");
   if (!s.input_blocking_available) w.push("Local input blocking isn't available on this system.");
