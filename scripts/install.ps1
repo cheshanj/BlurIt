@@ -26,19 +26,30 @@ if ($consoleUser -and ($consoleUser -ne $me.Name)) {
     if ($answer -ne "y") { exit 1 }
 }
 
-# Find a real Python. The "python" Microsoft Store shortcut in WindowsApps
-# only opens the Store, so skip it.
-$pyExe = $null; $pyArgs = @()
-$userPythons = Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue |
-    Sort-Object FullName -Descending
-if ($userPythons) { $pyExe = $userPythons[0].FullName }
-if (-not $pyExe) {
-    $cmd = Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike "*\WindowsApps\*" } | Select-Object -First 1
-    if ($cmd) { $pyExe = $cmd.Source }
+# Find a real Python 3.10 or newer, preferring the newest. The "python"
+# Microsoft Store shortcut in WindowsApps only opens the Store, so skip it.
+$candidates = @()
+foreach ($p in (Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue)) {
+    $candidates += ,@($p.FullName)
 }
-if (-not $pyExe -and (Get-Command py -ErrorAction SilentlyContinue)) { $pyExe = "py"; $pyArgs = @("-3") }
-if (-not $pyExe) { throw "Python not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
-Write-Host "Using Python: $pyExe"
+foreach ($c in (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike "*\WindowsApps\*" })) {
+    $candidates += ,@($c.Source)
+}
+if (Get-Command py -ErrorAction SilentlyContinue) { $candidates += ,@("py", "-3") }
+
+$pyExe = $null; $pyArgs = @(); $best = $null
+foreach ($cand in $candidates) {
+    $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1)
+    try {
+        $out = & $exe @rest -c "import sys; print('%d.%d.%d' % sys.version_info[:3])" 2>$null
+    } catch { continue }
+    if ($LASTEXITCODE -ne 0 -or -not $out) { continue }
+    try { $ver = [version]("$out".Trim()) } catch { continue }
+    if ($ver -lt [version]"3.10") { Write-Host "Skipping Python $ver at $exe (BlurIt needs 3.10 or newer)"; continue }
+    if (-not $best -or $ver -gt $best) { $best = $ver; $pyExe = $exe; $pyArgs = $rest }
+}
+if (-not $pyExe) { throw "Python 3.10 or newer not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
+Write-Host "Using Python $best : $pyExe $pyArgs"
 
 if (-not (Test-Path "$venv\Scripts\python.exe")) {
     Write-Host "Creating virtual environment in $venv"
