@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__
+from . import __version__, themes
 from .config import Config
 
 log = logging.getLogger("blurit")
@@ -142,7 +142,8 @@ class App:
             "input_blocking_available": sys.platform == "win32",
             "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
-            "settings": {k: getattr(self.cfg, k) for k in SETTINGS},
+            "settings": {k: getattr(self.cfg, k) for k in SETTINGS + ("overlay_theme",)},
+            "themes": themes.catalog(),
             "update": self.updater.status(),
         }
 
@@ -151,7 +152,11 @@ class App:
             if k in SETTINGS and isinstance(v, bool):
                 setattr(self.cfg, k, v)
                 log.info("setting %s = %s", k, v)
+            elif k == "overlay_theme" and v in themes.THEMES:
+                self.cfg.overlay_theme = v
+                log.info("privacy screen design = %s", v)
         self.cfg.save(self.config_path)
+        self.overlay.apply_theme()
         self.overlay.set_preview_visible(self.cfg.show_camera_preview)
         self.overlay.apply_cursor_setting()
         self.controller.refresh()
@@ -336,7 +341,7 @@ def self_test() -> int:
     """Import every module and load the config; run before an update goes live."""
     import importlib
     for m in ("camera", "controller", "detector", "inputblock", "overlay", "session",
-              "supervisor", "updater", "web", "winutil"):
+              "supervisor", "themes", "updater", "web", "winutil"):
         importlib.import_module(f"blurit.{m}")
     Config.load()
     print("ok", __version__)

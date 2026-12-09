@@ -10,7 +10,8 @@ you keep full control.
 
 - **Auto / On / Off** override from a small web page, the tray icon, or a hotkey sent through RustDesk
 - **Live camera view** for you on the web page
-- **Small live camera preview** on the privacy screen, so onlookers know they're on camera
+- **Small live camera preview** on the privacy screen, so onlookers know they're on camera (only shown while the camera is actually giving a picture)
+- **Five privacy screen designs**: Midnight, Clock, Do not disturb, Light and Blackout, picked on the web page
 - **Nothing is recorded.** Frames live in memory only and are never written to disk.
 - **Over-the-air updates** from the web page, switched over without taking the privacy screen down
 - **Log view** on the web page with a Copy button
@@ -118,6 +119,8 @@ The cookie remembers the token after the first visit.
 - **Off**: no privacy screen.
 - Camera view: live frames from memory. The camera only runs during a RustDesk session, in **On** mode, or while you're watching it on the page.
 - **Settings** on the page: show or hide the camera preview on the privacy screen, hide the mouse pointer, lock Windows when RustDesk disconnects, and keep the privacy screen on once triggered.
+- **Privacy screen design** on the page: Midnight (default), Clock, Do not disturb, Light or Blackout. It switches right away, even while the screen is up.
+- Without a working camera (none plugged in, or one that only sends a blank picture), the privacy screen leaves out the preview and the "monitored by camera" line.
 - **Log**: the recent log, including what happened while you were disconnected. Use **Copy log** to grab it.
 
 ### Updates
@@ -152,7 +155,9 @@ save to it directly. For other keys, edit the file and restart the BlurIt task.
 | `lock_on_session_end` | `true` | lock Windows after the session has been gone for the grace period |
 | `latch` | `false` | keep the screen on once triggered until switched off |
 | `hide_cursor` | `true` | hide the mouse pointer on the local screens while covered |
-| `show_camera_preview` | `true` | small live camera preview on the privacy screen |
+| `show_camera_preview` | `true` | small live camera preview on the privacy screen (only while the camera works) |
+| `overlay_theme` | `midnight` | privacy screen design: `midnight`, `clock`, `notice`, `light` or `blackout` |
+| `overlay_message` | `This computer is being used remotely.` | text under the title |
 | `update_branch` | `main` | branch that updates come from |
 | `camera_index` | `0` | which webcam |
 | `web_bind` | `["tailscale"]` | `tailscale` = Tailscale IPs + localhost, or a list of addresses |
@@ -185,5 +190,5 @@ need testing on a real machine. See the checklist below.
 5. Set **Auto**, walk in front of the camera: the screen comes on within about a second, and goes off 15 s after you leave.
 6. Cover the camera with your hand during a session (in **Auto**): after about 3 s the screen comes on and the page says "covered or unavailable".
 7. With the privacy screen on, the local mouse pointer is hidden, but you still see and use your pointer in RustDesk.
-8. Turn the camera preview off on the web page: it disappears from the privacy screen.
+8. Turn the camera preview off on the web page: it disappears from the privacy screen. Pick another design: the screen changes right away.
 9. Disconnect RustDesk: about 30 s later Windows locks and the privacy screen comes down. Reconnect, sign in, and check the log on the page.

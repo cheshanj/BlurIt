@@ -19,6 +19,12 @@ def default_config_path() -> Path:
     return Path(base) / "BlurIt" / "config.json"
 
 
+OLD_DEFAULT_MESSAGES = (
+    "This computer is being used remotely.\n"
+    "This area is monitored by camera. Nothing is recorded.",
+)
+
+
 @dataclass
 class Config:
     # --- camera / detection -------------------------------------------------
@@ -69,10 +75,11 @@ class Config:
     max_block_minutes: float = 240.0
 
     # --- overlay ------------------------------------------------------------
-    overlay_message: str = (
-        "This computer is being used remotely.\n"
-        "This area is monitored by camera. Nothing is recorded."
-    )
+    # design of the privacy screen: midnight, clock, notice, light or blackout
+    overlay_theme: str = "midnight"
+    overlay_message: str = "This computer is being used remotely."
+    # the camera preview and the "monitored by camera" line only show while
+    # the camera is actually delivering a picture
     show_camera_preview: bool = True
     preview_width: int = 320
     hide_cursor: bool = True                 # hide the mouse pointer on the local screens
@@ -105,6 +112,10 @@ class Config:
         known = {f.name for f in fields(cls)}
         cfg = cls(**{k: v for k, v in data.items() if k in known})
         changed = not path.exists()
+        if cfg.overlay_message in OLD_DEFAULT_MESSAGES:
+            # the camera line is now shown separately, only when a camera works
+            cfg.overlay_message = cls.overlay_message
+            changed = True
         if not cfg.web_token:
             cfg.web_token = secrets.token_urlsafe(18)
             changed = True
@@ -122,6 +133,9 @@ class Config:
         if not str(self.unlock_pin).isdigit():
             raise ValueError("unlock_pin must contain digits only")
         self.unlock_pin = str(self.unlock_pin)
+        from .themes import THEMES, DEFAULT
+        if self.overlay_theme not in THEMES:
+            self.overlay_theme = DEFAULT
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -26,13 +26,35 @@ if ($consoleUser -and ($consoleUser -ne $me.Name)) {
     if ($answer -ne "y") { exit 1 }
 }
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if ($py) { $pyExe = "python"; $pyArgs = @() }
-elseif (Get-Command py -ErrorAction SilentlyContinue) { $pyExe = "py"; $pyArgs = @("-3") }
-else { throw "Python not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
+# Find a real Python 3.10 or newer, preferring the newest. The "python"
+# Microsoft Store shortcut in WindowsApps only opens the Store, so skip it.
+$candidates = @()
+foreach ($p in (Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue)) {
+    $candidates += ,@($p.FullName)
+}
+foreach ($c in (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike "*\WindowsApps\*" })) {
+    $candidates += ,@($c.Source)
+}
+if (Get-Command py -ErrorAction SilentlyContinue) { $candidates += ,@("py", "-3") }
 
-Write-Host "Creating virtual environment in $venv"
-& $pyExe @pyArgs -m venv $venv
+$pyExe = $null; $pyArgs = @(); $best = $null
+foreach ($cand in $candidates) {
+    $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1)
+    try {
+        $out = & $exe @rest -c "import sys; print('%d.%d.%d' % sys.version_info[:3])" 2>$null
+    } catch { continue }
+    if ($LASTEXITCODE -ne 0 -or -not $out) { continue }
+    try { $ver = [version]("$out".Trim()) } catch { continue }
+    if ($ver -lt [version]"3.10") { Write-Host "Skipping Python $ver at $exe (BlurIt needs 3.10 or newer)"; continue }
+    if (-not $best -or $ver -gt $best) { $best = $ver; $pyExe = $exe; $pyArgs = $rest }
+}
+if (-not $pyExe) { throw "Python 3.10 or newer not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
+Write-Host "Using Python $best : $pyExe $pyArgs"
+
+if (-not (Test-Path "$venv\Scripts\python.exe")) {
+    Write-Host "Creating virtual environment in $venv"
+    & $pyExe @pyArgs -m venv $venv
+}
 & "$venv\Scripts\python.exe" -m pip install --upgrade pip
 & "$venv\Scripts\python.exe" -m pip install -r (Join-Path $repo "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
