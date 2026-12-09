@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, themes
+from . import __version__, logo, themes
 from .config import Config
 
 log = logging.getLogger("blurit")
@@ -66,6 +66,7 @@ class App:
         self.web = WebServer(self) if cfg.web_enabled else None
         self.controller.add_listener(self._apply)
         self._tray = None
+        self._tray_active = False
 
     # ---- callbacks ---------------------------------------------------------------
     def _pin_unlock(self):
@@ -119,6 +120,10 @@ class App:
             self.overlay.set_visible(False)
         if self._tray is not None:
             try:
+                if st.screen_on != self._tray_active:
+                    self._tray_active = st.screen_on
+                    self._tray.icon = logo.tray_image(64, active=st.screen_on)
+                    self._tray.title = "BlurIt: privacy screen " + ("ON" if st.screen_on else "off")
                 self._tray.update_menu()
             except Exception:
                 pass
@@ -218,14 +223,11 @@ class App:
     def _start_tray(self):
         try:
             import pystray
-            from PIL import Image, ImageDraw
         except ImportError:
             log.info("pystray not installed; no tray icon")
             return
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle((6, 26, 58, 60), 8, fill=(83, 155, 245))
-        d.arc((16, 4, 48, 40), 180, 360, fill=(83, 155, 245), width=7)
+        self._tray_active = self.controller.state().screen_on
+        img = logo.tray_image(64, active=self._tray_active)
 
         def mode_item(m):
             return pystray.MenuItem(m.capitalize(), lambda: self.controller.set_mode(m, "tray"),
@@ -243,7 +245,7 @@ class App:
                             pystray.Menu.SEPARATOR,
                             pystray.MenuItem("Open control page", open_page),
                             pystray.MenuItem("Quit BlurIt", quit_app))
-        self._tray = pystray.Icon("BlurIt", img, "BlurIt privacy screen", menu)
+        self._tray = pystray.Icon("BlurIt", img, "BlurIt: privacy screen " + ("ON" if self._tray_active else "off"), menu)
         threading.Thread(target=self._tray.run, name="tray", daemon=True).start()
 
     # ---- lifecycle -----------------------------------------------------------------
@@ -341,7 +343,7 @@ def self_test() -> int:
     """Import every module and load the config; run before an update goes live."""
     import importlib
     for m in ("camera", "controller", "detector", "inputblock", "overlay", "session",
-              "supervisor", "themes", "updater", "web", "winutil"):
+              "supervisor", "themes", "logo", "updater", "web", "winutil"):
         importlib.import_module(f"blurit.{m}")
     Config.load()
     print("ok", __version__)

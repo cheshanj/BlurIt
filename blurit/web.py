@@ -23,11 +23,28 @@ from urllib.parse import parse_qs, urlparse
 
 import psutil
 
+from . import logo
+
 log = logging.getLogger(__name__)
 
 TS_V4 = ipaddress.ip_network("100.64.0.0/10")
 TS_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 PAGE = (Path(__file__).parent / "static" / "index.html")
+
+NEED_TOKEN = b"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>BlurIt</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e14;color:#e6edf3;
+font:15px/1.5 "Segoe UI",system-ui,sans-serif}main{max-width:520px;padding:32px}img{width:56px;height:56px}
+h1{font-size:22px;margin:14px 0 6px}p,li{color:#9aa4b2}code{background:#161b22;border:1px solid #2a313c;
+border-radius:6px;padding:1px 6px;color:#e6edf3}li{margin:6px 0}</style></head><body><main>
+<img src="logo.svg" alt=""><h1>This page needs your BlurIt access token</h1>
+<p>Open the link that includes <code>?token=...</code> once. This browser then remembers it for a year.</p>
+<p>To find the token, connect to the BlurIt PC with RustDesk and do one of these:</p><ul>
+<li>Right-click the BlurIt tray icon and choose <b>Open control page</b>.</li>
+<li>In PowerShell, in your BlurIt folder, run <code>.\\.venv\\Scripts\\python -m blurit --show-access</code></li>
+<li>Open <code>%APPDATA%\\BlurIt\\config.json</code> and copy <code>web_token</code>.</li></ul>
+</main></body></html>"""
 
 
 def tailscale_addresses() -> list[str]:
@@ -85,11 +102,11 @@ def _make_handler(app):
         def do_GET(self):
             url = urlparse(self.path)
             q = parse_qs(url.query)
+            if url.path in ("/logo.svg", "/favicon.ico"):
+                return self._send(200, logo.SVG.encode(), "image/svg+xml")
             if not self._authed(q):
                 if url.path == "/":
-                    return self._send(401, b"<h3>BlurIt</h3><p>Open this page with "
-                                      b"<code>?token=YOUR_TOKEN</code> (see config.json).</p>",
-                                      "text/html")
+                    return self._send(401, NEED_TOKEN, "text/html; charset=utf-8")
                 return self._json({"error": "unauthorized"}, 401)
             if url.path == "/":
                 extra = {}

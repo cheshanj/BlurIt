@@ -49,3 +49,11 @@ def test_config_keeps_custom_message(tmp_path):
                              "unlock_pin": "123456", "web_token": "t"}), encoding="utf-8")
     cfg, _ = Config.load(p)
     assert cfg.overlay_message == "Hi" and cfg.overlay_theme == "clock"
+
+
+def test_tray_logo_draws_both_states():
+    from blurit import logo
+    off, on = logo.tray_image(64), logo.tray_image(64, active=True)
+    assert off.size == (64, 64) and on.size == (64, 64)
+    assert off.getpixel((2, 2))[3] < 40           # rounded corner is transparent
+    assert on.getpixel((52, 10)) != off.getpixel((52, 10))  # red badge
