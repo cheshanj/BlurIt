@@ -56,6 +56,6 @@ def test_change_pin(tmp_path):
     assert a.cfg.unlock_pin == "4321" and a.blocker.pin.pin == "4321" and a.blocker.pin.digits == ""
     rnd = App.change_pin(a, None)
     assert rnd.isdigit() and len(rnd) == 6 and a.cfg.unlock_pin == rnd
-    for bad in ("12", "12ab", "1234567890123"):
+    for bad in ("12", "12ab", "1234567890123", "\uff11\uff12\uff13\uff14", "\u0661\u0662\u0663\u0664"):
         with pytest.raises(ValueError):
             App.change_pin(a, bad)

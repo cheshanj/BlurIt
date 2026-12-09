@@ -206,7 +206,8 @@ class App:
         if pin is None:
             pin = "".join(secrets.choice("0123456789") for _ in range(6))
         pin = str(pin).strip()
-        if not (pin.isdigit() and 4 <= len(pin) <= 12):
+        # ASCII only: the keyboard hook turns number keys into 0-9
+        if not (pin.isascii() and pin.isdigit() and 4 <= len(pin) <= 12):
             raise ValueError("the PIN must be 4 to 12 digits")
         self.cfg.unlock_pin = pin
         self.blocker.pin.pin = pin

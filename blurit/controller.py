@@ -83,6 +83,7 @@ class Controller:
         self._latched = False
         self._checking = False            # session just started: covered until the camera looks clear
         self._clear_since: float | None = None
+        self._last_frame_at = 0.0
         self._off_from_pin = False        # local PIN turned it off while no session was connected
         # called (outside locks) when a session has been gone for the grace
         # period, just before everything is released; the app locks Windows here
@@ -132,6 +133,8 @@ class Controller:
             self._session = active
         self._notify()
 
+    FRAME_GAP = 1.0   # a pause longer than this between frames restarts the clear-view timer
+
     def report_presence(self, present: bool, usable: bool = True) -> None:
         """One camera frame's result. ``usable`` is False for a dark or blank
         frame, which can't show that the room is clear."""
@@ -142,15 +145,14 @@ class Controller:
                 self._last_presence = now
             if present or not usable:
                 self._clear_since = None
-            elif self._clear_since is None:
-                self._clear_since = now
-            self._update_checking(now)
+            elif self._clear_since is None or now - self._last_frame_at > self.FRAME_GAP:
+                self._clear_since = now        # first clear frame, or frames had stalled
+            self._last_frame_at = now
+            # the start-of-session check only ends on a fresh, clear frame
+            if self._checking and self._clear_since is not None \
+                    and now - self._clear_since >= self.cfg.start_clear_seconds:
+                self._checking = False
         self._notify()
-
-    def _update_checking(self, now: float) -> None:
-        if self._checking and self._clear_since is not None \
-                and now - self._clear_since >= self.cfg.start_clear_seconds:
-            self._checking = False
 
     def report_camera_blocked(self, blocked: bool) -> None:
         with self._lock:
@@ -201,8 +203,6 @@ class Controller:
                 self._latched = False
                 self._checking = False
                 self._block_started = None
-        with self._lock:
-            self._update_checking(self.clock())
         self._notify()
 
     # ---- outputs -----------------------------------------------------------
@@ -213,7 +213,6 @@ class Controller:
         with self._lock:
             now = self.clock()
             cfg = self.cfg
-            self._update_checking(now)
             age = None if self._last_presence is None else now - self._last_presence
             recent = self._presence_now or (age is not None and age <= cfg.hold_seconds)
             # treat the grace period after a dropped session as "still connected"

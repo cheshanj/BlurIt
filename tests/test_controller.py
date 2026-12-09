@@ -233,12 +233,14 @@ def test_start_covered_until_camera_sees_clear():
     st = c.state()
     assert st.screen_on and st.input_blocked and "checking" in st.reason
     c.report_presence(False)                  # first clear frame
-    clock.t += 2
-    c.report_presence(False)
+    for _ in range(4):
+        clock.t += 0.5
+        c.report_presence(False)
     assert c.state().screen_on                # not clear for long enough yet
-    clock.t += 1.5
-    c.report_presence(False)
-    assert not c.state().screen_on            # 3 s clear: comes down
+    for _ in range(3):
+        clock.t += 0.5
+        c.report_presence(False)
+    assert not c.state().screen_on            # 3 s of clear frames: comes down
 
 
 def test_start_covered_ignores_dark_frames_and_restarts_on_presence():
@@ -249,20 +251,35 @@ def test_start_covered_ignores_dark_frames_and_restarts_on_presence():
         clock.t += 1
     assert c.state().screen_on
     c.report_presence(False)
-    clock.t += 2
+    clock.t += 0.5
     c.report_presence(True)                   # someone walks in
-    clock.t += 2
-    c.report_presence(False)
-    clock.t += 2.5
+    for _ in range(5):
+        clock.t += 0.5
+        c.report_presence(False)
     assert c.state().screen_on                # within hold, and clear timer restarted
+
+
+def test_start_covered_needs_fresh_frames():
+    c, clock = make(start_covered=True)
+    c.set_session(True)
+    c.report_presence(False)                  # one clear frame, then the camera stalls
+    clock.t += 5
+    c.tick()
+    assert c.state().screen_on                # no frames: stays covered
+    c.report_presence(False)                  # frames resume: the clear timer starts over
+    assert c.state().screen_on
+    for _ in range(4):
+        clock.t += 0.8
+        c.report_presence(False)
+    assert not c.state().screen_on
 
 
 def test_start_covered_rearms_on_next_session():
     c, clock = make(start_covered=True)
     c.set_session(True)
-    c.report_presence(False)
-    clock.t += 4
-    c.report_presence(False)
+    for _ in range(8):
+        c.report_presence(False)
+        clock.t += 0.5
     assert not c.state().screen_on
     c.set_session(False)
     clock.t += 31

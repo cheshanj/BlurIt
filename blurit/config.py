@@ -147,7 +147,7 @@ class Config:
     def validate(self) -> None:
         if self.trigger not in ("person", "motion", "person_or_motion"):
             raise ValueError(f"trigger must be person, motion or person_or_motion, not {self.trigger!r}")
-        if not str(self.unlock_pin).isdigit():
+        if not (str(self.unlock_pin).isascii() and str(self.unlock_pin).isdigit()):
             raise ValueError("unlock_pin must contain digits only")
         self.unlock_pin = str(self.unlock_pin)
         from .themes import THEMES, DEFAULT
