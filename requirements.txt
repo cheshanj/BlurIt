@@ -1,0 +1,5 @@
+opencv-python>=4.8,<5  # 5.x removed the Haar/HOG detectors used here
+numpy>=1.24
+pillow>=10.0
+psutil>=5.9
+pystray>=0.19
