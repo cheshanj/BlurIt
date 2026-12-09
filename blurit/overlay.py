@@ -155,6 +155,17 @@ class _Screen:
         else:
             top.withdraw()
 
+    def set_preview(self, shown: bool):
+        if shown == self.preview_shown:
+            return
+        self.preview_shown = shown
+        if shown:
+            self.preview.pack()
+            self.live.pack(pady=(6, 0))
+        else:
+            self.preview.pack_forget()
+            self.live.pack_forget()
+
     def show(self):
         if self.win32:
             self.win32.show(self.hwnd, self.rect)
@@ -187,10 +198,12 @@ class Overlay:
         self._photo = None
         self.win32 = _Win32() if WIN else None
         self.capture_excluded = capture_exclusion_supported()
+        from .winutil import CursorHider
+        self.cursor = CursorHider()
         self._rebuild()
         self.root.after(50, self._pump)
         self.root.after(500, self._keep_on_top)
-        self.root.after(5000, self._check_layout)
+        self.root.after(1000, self._check_layout)
         self.root.after(100, self._update_preview)
 
     # ---- thread-safe API --------------------------------------------------------
@@ -211,6 +224,19 @@ class Overlay:
             text = "Owner: type your PIN and press Enter to unlock"
         self.call_soon(self._set_pin_text, text)
 
+    def set_preview_visible(self, shown: bool) -> None:
+        self.call_soon(self._set_preview, shown)
+
+    def apply_cursor_setting(self) -> None:
+        self.call_soon(self._apply_cursor)
+
+    def refresh_cursor(self) -> None:
+        """Re-apply pointer hiding (e.g. after another instance restored it)."""
+        def again():
+            self.cursor.hidden = not self.cursor.hidden  # force a real call
+            self._apply_cursor()
+        self.call_soon(again)
+
     def clear_pin_status(self) -> None:
         self.call_soon(self._set_pin_text, "")
 
@@ -218,7 +244,10 @@ class Overlay:
         self.root.mainloop()
 
     def quit(self) -> None:
-        self.call_soon(self.root.quit)
+        def stop():
+            self.cursor.close()
+            self.root.quit()
+        self.call_soon(stop)
 
     # ---- main-thread internals -------------------------------------------------
     def _pump(self):
@@ -231,18 +260,20 @@ class Overlay:
         self.root.after(50, self._pump)
 
     def _rebuild(self):
-        for s in self._screens:
-            s.destroy()
         rects = monitors() or [(0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())]
+        old = self._screens
         self._layout = rects
+        # build the new windows (and show them) before removing the old ones,
+        # so a monitor change never leaves a gap
         self._screens = [_Screen(self.root, r, self.cfg, self.win32) for r in rects]
         if self.win32:
             self.capture_excluded = all(s.excluded for s in self._screens)
         for s in self._screens:
             s.pin.config(text=self._pin_text)
-        if self._visible:
-            for s in self._screens:
+            if self._visible:
                 s.show()
+        for s in old:
+            s.destroy()
         log.info("overlay ready on %d monitor(s); hidden from capture: %s",
                  len(rects), self.capture_excluded)
 
@@ -252,7 +283,7 @@ class Overlay:
                 log.info("display layout changed, rebuilding overlay")
                 self._rebuild()
         finally:
-            self.root.after(5000, self._check_layout)
+            self.root.after(1000, self._check_layout)
 
     def _set_visible(self, visible: bool):
         if visible == self._visible:
@@ -260,7 +291,15 @@ class Overlay:
         self._visible = visible
         for s in self._screens:
             (s.show if visible else s.hide)()
+        self._apply_cursor()
         log.info("privacy overlay %s", "SHOWN" if visible else "hidden")
+
+    def _apply_cursor(self):
+        self.cursor.set_hidden(self._visible and self.cfg.hide_cursor)
+
+    def _set_preview(self, shown: bool):
+        for s in self._screens:
+            s.set_preview(shown)
 
     def _set_pin_text(self, text: str):
         self._pin_text = text

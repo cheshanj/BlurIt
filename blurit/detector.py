@@ -38,6 +38,7 @@ class PresenceDetector:
         self._last_motion_at = 0.0
         self.boxes: list[tuple[int, int, int, int]] = []
         self.motion_fraction = 0.0
+        self.covered = False
 
     def reset(self) -> None:
         self._bg = cv2.createBackgroundSubtractorMOG2(history=300, varThreshold=32,
@@ -76,6 +77,9 @@ class PresenceDetector:
         scale = 320.0 / w if w > 320 else 1.0
         small = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale != 1.0 else frame
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        mean, std = cv2.meanStdDev(gray)
+        self.covered = (float(mean[0][0]) < self.cfg.covered_brightness
+                        or float(std[0][0]) < self.cfg.covered_contrast)
 
         frac = self.motion(gray)
         self.motion_fraction = frac

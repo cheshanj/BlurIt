@@ -161,3 +161,64 @@ def test_states_applied_in_order_inline():
 def test_states_applied_in_order_dispatch_thread():
     c, applied = _race(dispatch=True)
     assert applied[-1].screen_on is False and applied[-1].input_blocked is False
+
+
+def test_fail_closed_when_camera_blocked():
+    c, _ = make()
+    c.set_session(True)
+    c.report_camera_blocked(True)
+    st = c.state()
+    assert st.screen_on and st.reason == "camera covered or unavailable"
+    c.report_camera_blocked(False)
+    assert not c.state().screen_on
+
+
+def test_fail_closed_needs_session_and_can_be_disabled():
+    c, _ = make(fail_closed=False)
+    c.set_session(True)
+    c.report_camera_blocked(True)
+    assert not c.state().screen_on
+    c2, _ = make()
+    c2.report_camera_blocked(True)
+    assert not c2.state().screen_on
+
+
+def test_latch_keeps_screen_on_until_switched_off():
+    c, clock = make(latch=True)
+    c.set_session(True)
+    c.report_presence(True)
+    c.report_presence(False)
+    clock.t += 120
+    assert c.state().screen_on
+    c.set_mode("auto")          # any explicit choice clears the latch
+    assert not c.state().screen_on
+
+
+def test_session_expiry_hook_runs_before_release():
+    c, clock = make()
+    seen = []
+    c.on_session_expired = lambda was_on: seen.append((was_on, c.state().screen_on))
+    c.set_session(True)
+    c.set_mode("on")
+    c.set_session(False)
+    clock.t += 31
+    c.tick()
+    assert seen == [(True, True)]          # locked while the screen was still up
+    assert not c.state().screen_on
+
+
+def test_viewer_ping_keeps_camera_on_briefly():
+    c, clock = make()
+    c.viewer_ping(5)
+    assert c.state().camera_wanted
+    clock.t += 6
+    assert not c.state().camera_wanted
+
+
+def test_seed_from_handoff_holds_screen():
+    c, clock = make()
+    c.seed("auto", session=True, screen_on=True)
+    st = c.state()
+    assert st.screen_on and st.input_blocked
+    clock.t += 16
+    assert not c.state().screen_on

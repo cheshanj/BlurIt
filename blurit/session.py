@@ -1,11 +1,17 @@
 """Detect whether a RustDesk remote session is connected to this computer.
 
-Two signals, either one counts:
+RustDesk's own processes are found by name. A session counts as connected
+when one of them holds an established TCP connection that belongs to a
+session:
 
-* RustDesk starts a connection-manager process (``rustdesk.exe --cm``) in
-  the logged-in user's session while someone is connected.
-* With "direct IP access" (the usual setup over Tailscale) the viewer holds
-  an established TCP connection to local port 21118.
+* direct IP access (the usual setup over Tailscale): local port 21118
+* relay server: remote port 21117
+* anything else (e.g. a hole-punched peer connection) while RustDesk's
+  connection-manager process (``rustdesk.exe --cm``) is running
+
+Connections to the ID/rendezvous server (ports 21115/21116) don't count, so
+a connection manager left behind after you disconnect doesn't keep the
+session "connected".
 """
 
 from __future__ import annotations
@@ -18,36 +24,58 @@ import psutil
 log = logging.getLogger(__name__)
 
 DIRECT_PORT = 21118
+RELAY_PORT = 21117
+RENDEZVOUS_PORTS = {21114, 21115, 21116}
 
 
-def _cm_running(names: set[str]) -> bool:
+def _rustdesk_processes(names: set[str]) -> tuple[set[int], bool]:
+    pids, cm = set(), False
     for p in psutil.process_iter(["name", "cmdline"]):
         try:
-            name = (p.info["name"] or "").lower()
-            if name not in names:
+            if (p.info["name"] or "").lower() not in names:
                 continue
+            pids.add(p.pid)
             cmd = p.info["cmdline"] or []
             if any(arg.lower() == "--cm" for arg in cmd[1:]):
-                return True
+                cm = True
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
-    return False
+    return pids, cm
 
 
-def _direct_connection() -> bool:
+def session_from_connections(conns, pids: set[int], cm_running: bool) -> tuple[bool, str]:
+    """Return (connected, why) from a list of psutil connections."""
+    other_peer = None
+    for c in conns:
+        if c.status != psutil.CONN_ESTABLISHED or not c.raddr or not c.laddr:
+            continue
+        if c.laddr.port == DIRECT_PORT:
+            return True, f"direct connection from {c.raddr.ip}"
+        if c.pid not in pids:
+            continue
+        if c.raddr.port == RELAY_PORT:
+            return True, f"relay connection via {c.raddr.ip}"
+        if c.raddr.port not in RENDEZVOUS_PORTS and not c.raddr.ip.startswith("127."):
+            other_peer = f"{c.raddr.ip}:{c.raddr.port}"
+    if cm_running and other_peer:
+        return True, f"peer connection {other_peer} with connection manager open"
+    why = "connection manager open but no session connection" if cm_running else "no session connection"
+    return False, why
+
+
+def session_status(names) -> tuple[bool, str]:
+    pids, cm = _rustdesk_processes({n.lower() for n in names})
+    if not pids:
+        return False, "RustDesk is not running"
     try:
         conns = psutil.net_connections(kind="tcp")
     except (psutil.AccessDenied, OSError):
-        return False
-    for c in conns:
-        if c.status == psutil.CONN_ESTABLISHED and c.laddr and c.laddr.port == DIRECT_PORT and c.raddr:
-            return True
-    return False
+        return cm, "can't read connections; using the connection-manager check"
+    return session_from_connections(conns, pids, cm)
 
 
 def rustdesk_session_active(names) -> bool:
-    names = {n.lower() for n in names}
-    return _cm_running(names) or _direct_connection()
+    return session_status(names)[0]
 
 
 class SessionWatcher(threading.Thread):
@@ -64,16 +92,20 @@ class SessionWatcher(threading.Thread):
 
     def run(self) -> None:
         last = None
+        self.why = ""
         while not self._stop.is_set():
             try:
-                active = self.forced if self.forced is not None else \
-                    rustdesk_session_active(self.cfg.rustdesk_process_names)
+                if self.forced is not None:
+                    active, why = self.forced, "simulated"
+                else:
+                    active, why = session_status(self.cfg.rustdesk_process_names)
             except Exception:
                 log.exception("session check failed")
-                active = False
+                active, why = False, "session check failed"
             if active != last:
-                log.info("RustDesk session %s", "connected" if active else "not connected")
+                log.info("RustDesk session %s (%s)", "connected" if active else "not connected", why)
                 last = active
+            self.why = why
             self.controller.set_session(active)
             self.controller.tick()
             self._stop.wait(self.interval)

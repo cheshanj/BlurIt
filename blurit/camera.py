@@ -34,6 +34,8 @@ class Camera(threading.Thread):
         self._jpeg_cache: tuple[int, bytes] | None = None
         self.error: str | None = None
         self.present = False
+        self.blocked = False
+        self._covered_since: float | None = None
 
     # ---- control -------------------------------------------------------------
     def set_wanted(self, wanted: bool) -> None:
@@ -42,6 +44,12 @@ class Camera(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
         self._wanted.set()
+
+    def _set_blocked(self, blocked: bool) -> None:
+        if blocked != self.blocked:
+            log.warning("camera %s", "BLOCKED / unavailable" if blocked else "OK again")
+        self.blocked = blocked
+        self.controller.report_camera_blocked(blocked)
 
     # ---- frame access (in memory only) ---------------------------------------
     def latest(self) -> tuple[int, np.ndarray | None]:
@@ -65,7 +73,8 @@ class Camera(threading.Thread):
         out = frame.copy()
         for x, y, w, h in self.detector.boxes if self.present else []:
             cv2.rectangle(out, (x, y), (x + w, y + h), (0, 0, 255), 2)
-        label = "PERSON/MOTION" if self.present else "clear"
+        label = ("COVERED?" if self.blocked else
+                 "PERSON/MOTION" if self.present else "clear")
         cv2.putText(out, f"{label}  motion {self.detector.motion_fraction * 100:.1f}%",
                     (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
         return out
@@ -93,9 +102,11 @@ class Camera(threading.Thread):
             if cap is None:
                 self.error = f"cannot open camera {self.cfg.camera_index}"
                 log.warning(self.error)
-                # retry; the web page shows the error so the remote user can
-                # switch the privacy screen on manually meanwhile
+                self._set_blocked(True)
+                # retry; meanwhile (fail closed) the privacy screen stays up
                 self._stop.wait(5)
+                if not self._wanted.is_set():
+                    self._set_blocked(False)
                 continue
             self.error = None
             log.info("camera opened")
@@ -111,12 +122,24 @@ class Camera(threading.Thread):
                         if failures > 30:
                             self.error = "camera stopped delivering frames"
                             log.warning(self.error)
+                            self._set_blocked(True)
                             break
                         time.sleep(0.05)
                         continue
                     failures = 0
                     present = self.detector.process(frame)
                     self.present = present
+                    if self.detector.covered:
+                        if self._covered_since is None:
+                            self._covered_since = t0
+                        if t0 - self._covered_since >= self.cfg.covered_seconds:
+                            self.error = "camera looks covered or too dark"
+                            self._set_blocked(True)
+                    else:
+                        self._covered_since = None
+                        if self.blocked:
+                            self.error = None
+                            self._set_blocked(False)
                     with self._frame_lock:
                         self._frame = frame
                         self._frame_id += 1
@@ -130,5 +153,9 @@ class Camera(threading.Thread):
                     self._frame = None
                     self._frame_id += 1
                 self.present = False
+                self._covered_since = None
                 self.controller.report_presence(False)
+                if not self._wanted.is_set() or self._stop.is_set():
+                    # closed on purpose: not a blocked camera
+                    self._set_blocked(False)
                 log.info("camera closed")

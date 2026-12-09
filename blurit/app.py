@@ -1,30 +1,54 @@
-"""Wires everything together and runs the Tk main loop."""
+"""Wires everything together.
+
+``python -m blurit``            supervisor (keeps a worker running, does updates)
+``python -m blurit --worker``   the app itself: camera, overlay, input blocking, web
+``python -m blurit --no-supervisor``  run the app directly (development)
+"""
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import logging.handlers
+import os
 import sys
 import threading
+import time
+from pathlib import Path
 
 from . import __version__
-from .camera import Camera
 from .config import Config
-from .controller import Controller
-from .inputblock import InputBlocker
-from .overlay import Overlay, enable_dpi_awareness
-from .session import SessionWatcher
-from .web import WebServer
 
 log = logging.getLogger("blurit")
 
+SETTINGS = ("show_camera_preview", "hide_cursor", "latch", "lock_on_session_end")
+
 
 class App:
-    def __init__(self, cfg: Config, config_path, simulate_session: bool | None = None):
+    def __init__(self, cfg: Config, config_path, simulate_session: bool | None = None,
+                 takeover_from: int | None = None):
+        from .camera import Camera
+        from .controller import Controller
+        from .inputblock import InputBlocker
+        from .overlay import Overlay
+        from .session import SessionWatcher
+        from .updater import Updater
+        from .web import WebServer
+        from .winutil import run_dir
+
         self.cfg = cfg
-        self.config_path = config_path
+        self.config_path = Path(config_path)
+        self.takeover_from = takeover_from
+        self.run_dir = run_dir()
+        self.pid = os.getpid()
+        self._armed = None
+        self._stopping = False
+        # while a new instance starts next to the old one during an update,
+        # only the old one may use the camera
+        self._waiting_for_old = bool(takeover_from)
         self.controller = Controller(cfg, dispatch_thread=True)
+        self.controller.on_session_expired = self._session_expired
         self.camera = Camera(cfg, self.controller)
         self.session = SessionWatcher(cfg, self.controller)
         if simulate_session is not None:
@@ -34,6 +58,7 @@ class App:
                                     on_unlock=self._pin_unlock,
                                     on_hotkey=self._hotkey,
                                     on_pin_change=self.overlay.set_pin_status)
+        self.updater = Updater(cfg, self.begin_handoff)
         self.web = WebServer(self) if cfg.web_enabled else None
         self.controller.add_listener(self._apply)
         self._tray = None
@@ -47,10 +72,36 @@ class App:
         log.info("hotkey pressed")
         self.controller.toggle()
 
+    def _session_expired(self, was_on: bool):
+        """RustDesk has been gone for the grace period: lock first, then release."""
+        if self.cfg.lock_on_session_end:
+            from .winutil import lock_workstation
+            log.warning("RustDesk session ended; locking Windows")
+            lock_workstation()
+            time.sleep(1.5)   # let the lock screen come up before the overlay goes
+
+    def _set_armed(self, armed: bool):
+        """Tell the supervisor whether a crash right now should lock the PC."""
+        if armed == self._armed:
+            return
+        self._armed = armed
+        flag = self.run_dir / f"armed-{self.pid}"
+        try:
+            if armed:
+                flag.write_text("1")
+            else:
+                flag.unlink(missing_ok=True)
+        except OSError:
+            log.exception("cannot write armed flag")
+
     def _apply(self, st):
+        if self._stopping:
+            return
         log.info("state: mode=%s session=%s screen=%s input_blocked=%s (%s)",
                  st.mode, st.session_active, st.screen_on, st.input_blocked, st.reason)
-        self.camera.set_wanted(st.camera_wanted)
+        self._set_armed(st.session_active or st.screen_on or st.input_blocked)
+        if not self._waiting_for_old:
+            self.camera.set_wanted(st.camera_wanted)
         # show the overlay before blocking input, and unblock before hiding it
         if st.screen_on:
             self.overlay.set_visible(True)
@@ -67,6 +118,7 @@ class App:
             except Exception:
                 pass
 
+    # ---- status & settings -------------------------------------------------------
     def status(self) -> dict:
         st = self.controller.state()
         return {
@@ -79,11 +131,78 @@ class App:
             "presence": st.presence,
             "seconds_since_presence": st.last_presence_age,
             "camera_running": self.camera.latest()[1] is not None,
+            "camera_blocked": self.camera.blocked,
             "camera_error": self.camera.error,
             "capture_excluded": self.overlay.capture_excluded,
             "input_blocking_available": sys.platform == "win32",
+            "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
+            "settings": {k: getattr(self.cfg, k) for k in SETTINGS},
+            "update": self.updater.status(),
         }
+
+    def change_settings(self, changes: dict) -> None:
+        for k, v in changes.items():
+            if k in SETTINGS and isinstance(v, bool):
+                setattr(self.cfg, k, v)
+                log.info("setting %s = %s", k, v)
+        self.cfg.save(self.config_path)
+        self.overlay.set_preview_visible(self.cfg.show_camera_preview)
+        self.overlay.apply_cursor_setting()
+        self.controller.refresh()
+
+    # ---- seamless update handoff (old side) ----------------------------------------
+    def begin_handoff(self, new_dir: Path) -> None:
+        """Ask the supervisor to start new_dir's code, which takes over from us."""
+        if not os.environ.get("BLURIT_SUPERVISED"):
+            raise RuntimeError("updates need BlurIt to run under its supervisor "
+                               "(start it with 'python -m blurit')")
+        st = self.controller.state()
+        handoff = {"mode": st.mode, "session": st.session_active, "screen_on": st.screen_on,
+                   "input_blocked": st.input_blocked, "time": time.time()}
+        (self.run_dir / f"handoff-{self.pid}.json").write_text(json.dumps(handoff), encoding="utf-8")
+        ready = self.run_dir / f"ready-for-{self.pid}"
+        ready.unlink(missing_ok=True)
+        req = self.run_dir / "update.json"
+        req.write_text(json.dumps({"path": str(new_dir), "old_pid": self.pid}), encoding="utf-8")
+        log.info("handoff requested to %s; waiting for the new version", new_dir)
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            if ready.exists():
+                log.info("new version is up; this instance is exiting")
+                ready.unlink(missing_ok=True)
+                self.shutdown(handoff=True)
+                return
+            time.sleep(0.2)
+        req.unlink(missing_ok=True)
+        raise RuntimeError("the new version didn't start in time; still running the old one")
+
+    # ---- seamless update handoff (new side) ----------------------------------------
+    def _takeover(self) -> None:
+        from .winutil import pid_alive
+        old = self.takeover_from
+        try:
+            data = json.loads((self.run_dir / f"handoff-{old}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if data:
+            self.controller.seed(data.get("mode", "auto"), bool(data.get("session")),
+                                 bool(data.get("screen_on")))
+        self.controller.refresh()
+        time.sleep(1.0)   # our overlay windows and hooks are up now
+        (self.run_dir / f"ready-for-{old}").write_text("1")
+        deadline = time.monotonic() + 120
+        while pid_alive(old) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        if pid_alive(old):
+            log.error("old instance %s did not exit; giving up", old)
+            self.shutdown()
+            return
+        log.info("took over from %s", old)
+        self._waiting_for_old = False
+        self.overlay.refresh_cursor()     # the old copy restored the pointer as it left
+        self._start_services()
+        self.controller.refresh()
 
     # ---- tray --------------------------------------------------------------------
     def _start_tray(self):
@@ -106,23 +225,46 @@ class App:
             import webbrowser
             webbrowser.open(f"http://127.0.0.1:{self.cfg.web_port}/?token={self.cfg.web_token}")
 
+        def quit_app():
+            (self.run_dir / "quit").write_text("1")
+            self.shutdown()
+
         menu = pystray.Menu(mode_item("auto"), mode_item("on"), mode_item("off"),
                             pystray.Menu.SEPARATOR,
                             pystray.MenuItem("Open control page", open_page),
-                            pystray.MenuItem("Quit BlurIt", lambda: self.shutdown()))
+                            pystray.MenuItem("Quit BlurIt", quit_app))
         self._tray = pystray.Icon("BlurIt", img, "BlurIt privacy screen", menu)
         threading.Thread(target=self._tray.run, name="tray", daemon=True).start()
 
     # ---- lifecycle -----------------------------------------------------------------
-    def run(self):
+    def _start_services(self):
+        if not _single_instance():
+            log.warning("another BlurIt worker holds the instance lock")
         self.camera.start()
         self.session.start()
         if self.web:
             self.web.start()
         if self.cfg.tray_icon:
             self._start_tray()
-        self.controller.refresh()
-        log.info("BlurIt %s running. Config: %s", __version__, self.config_path)
+        self.updater.start_periodic_checks()
+        if os.environ.get("BLURIT_SUPERVISED"):
+            def healthy():
+                time.sleep(20)
+                if not self._stopping:
+                    (self.run_dir / f"healthy-{self.pid}").write_text("1")
+            threading.Thread(target=healthy, name="health", daemon=True).start()
+
+    def run(self):
+        import signal
+        for sig in ("SIGINT", "SIGBREAK", "SIGTERM"):
+            if hasattr(signal, sig):
+                signal.signal(getattr(signal, sig), lambda *_: self.shutdown())
+        if self.takeover_from:
+            threading.Thread(target=self._takeover, name="takeover", daemon=True).start()
+        else:
+            self._start_services()
+            self.controller.refresh()
+        log.info("BlurIt %s running (pid %s). Config: %s", __version__, self.pid, self.config_path)
         try:
             self.overlay.run()
         except KeyboardInterrupt:
@@ -130,8 +272,11 @@ class App:
         finally:
             self.shutdown()
 
-    def shutdown(self):
-        log.info("shutting down")
+    def shutdown(self, handoff: bool = False):
+        if self._stopping:
+            return
+        self._stopping = True
+        log.info("shutting down%s", " (handed over to the new version)" if handoff else "")
         self.blocker.stop()
         self.session.stop()
         self.camera.stop()
@@ -143,39 +288,70 @@ class App:
             except Exception:
                 pass
         self.overlay.quit()
+        # a deliberate stop is not a crash: the supervisor must not lock the PC
+        (self.run_dir / f"armed-{self.pid}").unlink(missing_ok=True)
+
+
+_mutex = None
 
 
 def _single_instance() -> bool:
+    global _mutex
     if sys.platform != "win32":
+        return True
+    if _mutex:
         return True
     import ctypes
     k = ctypes.windll.kernel32
-    k.CreateMutexW(None, False, "Local\\BlurItPrivacyScreen")
+    _mutex = k.CreateMutexW(None, False, "Local\\BlurItPrivacyScreen")
     return k.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
-def _setup_logging(cfg: Config, config_path) -> None:
+def _setup_logging(cfg: Config, config_path, name: str) -> None:
     root = logging.getLogger()
     root.setLevel(cfg.log_level.upper())
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    fh = logging.handlers.RotatingFileHandler(config_path.parent / "blurit.log",
+    fmt = logging.Formatter(f"%(asctime)s {name}[%(process)d] %(levelname)s %(name)s: %(message)s")
+    fh = logging.handlers.RotatingFileHandler(Path(config_path).parent / f"{name}.log",
                                               maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     fh.setFormatter(fmt)
     root.addHandler(fh)
+    from .logbuf import ring
+    ring.preload(Path(config_path).parent / f"{name}.log")
+    ring.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root.addHandler(ring)
     if sys.stderr is not None:  # pythonw has no console
         sh = logging.StreamHandler()
         sh.setFormatter(fmt)
         root.addHandler(sh)
 
 
+def self_test() -> int:
+    """Import every module and load the config; run before an update goes live."""
+    import importlib
+    for m in ("camera", "controller", "detector", "inputblock", "overlay", "session",
+              "supervisor", "updater", "web", "winutil"):
+        importlib.import_module(f"blurit.{m}")
+    Config.load()
+    print("ok", __version__)
+    return 0
+
+
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(prog="blurit", description="Webcam-triggered privacy screen for RustDesk")
     p.add_argument("--config", help="path to config.json (default: %%APPDATA%%\\BlurIt\\config.json)")
     p.add_argument("--simulate-session", action="store_true",
                    help="pretend a RustDesk session is connected (for testing)")
     p.add_argument("--show-access", action="store_true",
                    help="print the control page URL, token and unlock PIN, then exit")
+    p.add_argument("--no-supervisor", action="store_true", help="run the app directly")
+    p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--takeover", type=int, help=argparse.SUPPRESS)
+    p.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
 
     cfg, path = Config.load(args.config)
     if args.show_access:
@@ -186,10 +362,17 @@ def main(argv=None) -> int:
         print(f"Config file:  {path}")
         return 0
 
-    _setup_logging(cfg, path)
-    if not _single_instance():
+    if not (args.worker or args.no_supervisor):
+        _setup_logging(cfg, path, "supervisor")
+        from .supervisor import main as supervise
+        return supervise(argv)
+
+    _setup_logging(cfg, path, "blurit")
+    if not args.takeover and not _single_instance():
         log.error("BlurIt is already running")
         return 1
+    from .overlay import enable_dpi_awareness
     enable_dpi_awareness()
-    App(cfg, path, simulate_session=True if args.simulate_session else None).run()
+    App(cfg, path, simulate_session=True if args.simulate_session else None,
+        takeover_from=args.takeover).run()
     return 0

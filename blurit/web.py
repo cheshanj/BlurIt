@@ -4,7 +4,8 @@
   default, so it is not reachable from the local network or the internet.
 * Every request needs the access token from the config file (open
   ``http://<tailscale-ip>:8765/?token=...`` once; a cookie remembers it).
-* The camera is streamed as MJPEG straight from memory. Nothing is saved.
+* The camera view is single JPEG frames served straight from memory (the
+  page fetches the next one when the last has loaded). Nothing is saved.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import threading
-import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,12 +100,21 @@ def _make_handler(app):
             if url.path == "/api/status":
                 return self._json(app.status())
             if url.path == "/snapshot.jpg":
+                app.controller.viewer_ping()          # keeps the camera on while watched
                 _, jpg = app.camera.latest_jpeg()
                 if jpg is None:
-                    return self._json({"error": "no frame"}, 503)
+                    return self._json({"error": "camera starting"}, 503)
                 return self._send(200, jpg, "image/jpeg")
-            if url.path == "/stream.mjpg":
-                return self._stream()
+            if url.path == "/api/logs":
+                from .logbuf import ring, tail
+                try:
+                    after = int(q.get("after", ["0"])[0])
+                except ValueError:
+                    after = 0
+                last, lines = ring.since(after)
+                sup = tail(app.config_path.parent / "supervisor.log", 60) if "full" in q else []
+                return self._json({"pid": os.getpid(), "last": last, "lines": lines,
+                                   "supervisor": sup})
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
@@ -123,33 +133,23 @@ def _make_handler(app):
                     return self._json({"error": str(e)}, 400)
                 log.info("mode set to %s from web (%s)", body.get("mode"), self.client_address[0])
                 return self._json(app.status())
+            if url.path == "/api/settings":
+                if not isinstance(body, dict):
+                    return self._json({"error": "bad settings"}, 400)
+                app.change_settings(body)
+                return self._json(app.status())
+            if url.path == "/api/update/check":
+                app.updater.check()
+                return self._json(app.status())
+            if url.path == "/api/update/install":
+                if not app.updater.install_async():
+                    return self._json({"error": "an update is already running"}, 409)
+                return self._json(app.status())
+            if url.path == "/api/update/rollback":
+                if not app.updater.rollback_async():
+                    return self._json({"error": "no previous version to go back to"}, 409)
+                return self._json(app.status())
             self._json({"error": "not found"}, 404)
-
-        def _stream(self):
-            app.controller.viewer_change(+1)
-            try:
-                self.send_response(200)
-                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                last = -1
-                period = 1.0 / max(1, app.cfg.stream_fps)
-                idle_since = time.monotonic()
-                while True:
-                    fid, jpg = app.camera.latest_jpeg()
-                    if jpg is not None and fid != last:
-                        last = fid
-                        idle_since = time.monotonic()
-                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                                         + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
-                        self.wfile.flush()
-                    elif time.monotonic() - idle_since > 30:
-                        break  # camera unavailable; the page will retry
-                    time.sleep(period)
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                pass
-            finally:
-                app.controller.viewer_change(-1)
 
     return Handler
 

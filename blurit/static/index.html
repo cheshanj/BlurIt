@@ -6,43 +6,58 @@
 <title>BlurIt</title>
 <style>
   :root { color-scheme: dark; --bg:#0e1116; --card:#161b22; --line:#2a313c; --fg:#e6edf3; --mute:#8b949e;
-          --on:#e5534b; --off:#3fb950; --auto:#539bf5; }
+          --on:#e5534b; --off:#3fb950; --auto:#539bf5; --warn:#f0b72f; }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-  main { max-width:980px; margin:0 auto; padding:24px; display:grid; gap:18px;
-         grid-template-columns: minmax(0,1.6fr) minmax(260px,1fr); }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  main { max-width:1040px; margin:0 auto; padding:24px; display:grid; gap:18px;
+         grid-template-columns: minmax(0,1.6fr) minmax(280px,1fr); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   h1 { grid-column:1/-1; margin:0; font-size:22px; display:flex; align-items:center; gap:12px; }
+  h2 { font-size:15px; font-weight:600; margin:0 0 10px; }
+  .wide { grid-column:1/-1; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   .cam { position:relative; aspect-ratio:4/3; background:#000; border-radius:8px; overflow:hidden; }
   .cam img { width:100%; height:100%; object-fit:contain; display:block; }
+  .cam img:not([src]) { visibility:hidden; }
   .cam .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--mute); }
   .badge { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); }
   .badge.on { background:var(--on); border-color:var(--on); color:#fff; }
   .badge.off { color:var(--off); border-color:var(--off); }
-  .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:6px 0 14px; }
-  .seg button { font:inherit; padding:12px 0; border-radius:8px; border:1px solid var(--line);
-                background:#0e1116; color:var(--fg); cursor:pointer; }
+  .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:0 0 14px; }
+  button { font:inherit; color:var(--fg); background:#0e1116; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .seg button { padding:12px 0; }
   .seg button.sel[data-m=auto] { background:var(--auto); border-color:var(--auto); }
   .seg button.sel[data-m=on] { background:var(--on); border-color:var(--on); }
   .seg button.sel[data-m=off] { background:var(--off); border-color:var(--off); color:#08130a; }
   dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; }
   dt { color:var(--mute); } dd { margin:0; }
-  .warn { color:#f0b72f; margin-top:12px; font-size:14px; }
+  .warn { color:var(--warn); margin-top:12px; font-size:14px; }
   .hint { color:var(--mute); font-size:13px; margin-top:12px; }
-  .row { display:flex; justify-content:space-between; align-items:center; margin-top:10px; color:var(--mute); font-size:13px; }
-  .row button { font:inherit; background:none; border:1px solid var(--line); color:var(--fg); border-radius:6px; padding:4px 10px; cursor:pointer; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; color:var(--mute); font-size:13px; }
+  .row button, .btns button { padding:5px 12px; }
+  .toggles label { display:flex; gap:10px; align-items:flex-start; padding:7px 0; border-top:1px solid var(--line); cursor:pointer; }
+  .toggles label:first-of-type { border-top:0; }
+  .toggles input { margin-top:3px; accent-color:var(--auto); }
+  .toggles small { display:block; color:var(--mute); }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .btns .primary { background:var(--auto); border-color:var(--auto); color:#fff; }
+  textarea { width:100%; height:260px; background:#0b0d12; color:#c9d1d9; border:1px solid var(--line); border-radius:8px;
+             font:12px/1.4 Consolas, "Cascadia Mono", monospace; padding:10px; resize:vertical; white-space:pre; }
+  #conn { font-size:13px; color:var(--warn); }
 </style>
 </head>
 <body>
 <main>
-  <h1>BlurIt <span id="badge" class="badge">…</span></h1>
+  <h1>BlurIt <span id="badge" class="badge">…</span> <span id="conn"></span></h1>
+
   <section class="card">
-    <div class="cam"><img id="cam" alt="Live camera"><div class="msg" id="cammsg">Camera off</div></div>
+    <div class="cam"><img id="cam" alt=""><div class="msg" id="cammsg">Starting camera…</div></div>
     <div class="row"><span>Live only. Nothing is recorded.</span><button id="camtoggle">Stop camera view</button></div>
   </section>
+
   <section class="card">
-    <div>Privacy screen</div>
+    <h2>Privacy screen</h2>
     <div class="seg">
       <button data-m="auto">Auto</button><button data-m="on">On</button><button data-m="off">Off</button>
     </div>
@@ -55,48 +70,159 @@
     </dl>
     <div class="warn" id="warn"></div>
     <div class="hint">Auto turns the privacy screen on while you're connected with RustDesk and the camera sees someone.
-      Hotkey from RustDesk: <b id="hotkey"></b>. Someone at the PC can unlock with your PIN + Enter, or Ctrl+Alt+Del.</div>
+      Hotkey from RustDesk: <b id="hotkey"></b>. At the PC: your PIN + Enter unlocks.</div>
+  </section>
+
+  <section class="card toggles">
+    <h2>Settings</h2>
+    <label><input type="checkbox" data-s="show_camera_preview"><span>Show camera preview on the privacy screen<small>People at the PC see themselves, so they know they're on camera.</small></span></label>
+    <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer on the privacy screen<small>Your pointer in RustDesk is not affected.</small></span></label>
+    <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>After 30 seconds without a connection, then the privacy screen comes down.</small></span></label>
+    <label><input type="checkbox" data-s="latch"><span>Keep the privacy screen on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
+  </section>
+
+  <section class="card">
+    <h2>Software</h2>
+    <dl>
+      <dt>Running</dt><dd id="vcur">–</dd>
+      <dt>Latest</dt><dd id="vlatest">–</dd>
+      <dt>Status</dt><dd id="vstate">–</dd>
+    </dl>
+    <div class="btns">
+      <button id="ucheck">Check for updates</button>
+      <button id="uinstall" class="primary" disabled>Install update</button>
+      <button id="urollback" disabled>Roll back</button>
+    </div>
+    <div class="hint">Updates install in the background and switch over without taking the privacy screen down.
+      If the new version has a problem, BlurIt goes back to the previous one by itself.</div>
+  </section>
+
+  <section class="card wide">
+    <div class="row" style="margin:0 0 10px"><h2 style="margin:0">Log</h2>
+      <span><button id="logcopy">Copy log</button></span></div>
+    <textarea id="log" readonly spellcheck="false"></textarea>
   </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 if (location.search.includes("token=")) history.replaceState(null, "", location.pathname);
-let watching = true;
-function startCam() { $("cam").src = "stream.mjpg?t=" + Date.now(); }
-$("cam").onload = () => { $("cammsg").style.display = "none"; };
-$("cam").onerror = () => { $("cammsg").style.display = "grid"; if (watching) setTimeout(startCam, 3000); };
+
+async function post(path, body) {
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) alertLine(j.error || ("request failed: " + r.status));
+  else render(j);
+}
+function alertLine(t) { $("warn").textContent = t; }
+
+// ---- camera: pull one frame at a time (recovers by itself, no stuck connections)
+let watching = true, camTimer = null;
+const cam = $("cam");
+function nextFrame(delay) {
+  clearTimeout(camTimer);
+  if (!watching) return;
+  camTimer = setTimeout(() => { cam.src = "snapshot.jpg?t=" + Date.now(); }, delay);
+}
+cam.onload = () => { $("cammsg").style.display = "none"; nextFrame(100); };
+cam.onerror = () => { $("cammsg").textContent = "Starting camera…"; $("cammsg").style.display = "grid"; nextFrame(1000); };
 $("camtoggle").onclick = () => {
   watching = !watching;
-  if (watching) startCam(); else { $("cam").removeAttribute("src"); $("cammsg").style.display = "grid"; }
   $("camtoggle").textContent = watching ? "Stop camera view" : "Watch camera";
+  if (watching) { $("cammsg").textContent = "Starting camera…"; nextFrame(0); }
+  else { clearTimeout(camTimer); cam.removeAttribute("src"); $("cammsg").textContent = "Camera view stopped"; $("cammsg").style.display = "grid"; }
 };
-document.querySelectorAll(".seg button").forEach(b => b.onclick = async () => {
-  const r = await fetch("api/mode", {method:"POST", headers:{"Content-Type":"application/json"},
-                                      body: JSON.stringify({mode: b.dataset.m})});
-  if (r.ok) render(await r.json());
-});
+
+// ---- controls
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => post("api/mode", {mode: b.dataset.m}));
+document.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => post("api/settings", {[cb.dataset.s]: cb.checked}));
+$("ucheck").onclick = () => post("api/update/check");
+$("uinstall").onclick = () => { if (confirm("Install the update now? The privacy screen stays up while it switches over.")) post("api/update/install"); };
+$("urollback").onclick = () => { if (confirm("Go back to the previous version?")) post("api/update/rollback"); };
+
+function fmtVer(v) {
+  if (!v || !v.sha) return (v && v.message) || "unknown";
+  return v.short + " · " + (v.message || "") + (v.date ? " (" + v.date.slice(0,10) + ")" : "");
+}
 function render(s) {
+  if (!s || !s.mode) return;
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("sel", b.dataset.m === s.mode));
   $("badge").textContent = s.screen_on ? "PRIVACY ON" : "privacy off";
   $("badge").className = "badge " + (s.screen_on ? "on" : "off");
   $("screen").textContent = s.screen_on ? "On (local monitors covered)" : "Off";
   $("reason").textContent = s.reason;
   $("session").textContent = s.session_active ? "Connected" : "Not connected";
-  $("presence").textContent = s.camera_error ? "Error: " + s.camera_error
-      : !s.camera_running ? "Idle (turns on during a RustDesk session)"
+  $("presence").textContent = s.camera_blocked ? "Covered or unavailable" + (s.camera_error ? " (" + s.camera_error + ")" : "")
+      : s.camera_error ? "Error: " + s.camera_error
+      : !s.camera_running ? "Idle"
       : s.presence ? "Someone / motion detected" : "Clear";
   $("input").textContent = s.input_blocked ? "Blocked (RustDesk still works)" : "Allowed";
   $("hotkey").textContent = s.hotkey;
+  for (const [k, v] of Object.entries(s.settings || {})) {
+    const cb = document.querySelector(`[data-s="${k}"]`); if (cb) cb.checked = v;
+  }
   const w = [];
-  if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer), so your remote view will show the privacy screen too.");
+  if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer).");
   if (!s.input_blocking_available) w.push("Local input blocking isn't available on this system.");
+  if (s.settings && s.settings.hide_cursor && s.cursor_hiding_available === false) w.push("Hiding the pointer isn't available on this PC.");
   $("warn").textContent = w.join(" ");
+  const u = s.update || {};
+  $("vcur").textContent = fmtVer(u.current) + " · v" + s.version;
+  $("vlatest").textContent = u.latest ? fmtVer(u.latest) + " on " + u.branch : "not checked yet";
+  $("vstate").textContent = (u.state || "idle") + (u.detail ? " – " + u.detail : "");
+  const busy = ["downloading", "installing requirements", "testing new version", "handing over"].includes(u.state);
+  $("uinstall").disabled = !u.available || busy;
+  $("urollback").disabled = !u.can_rollback || busy;
+  $("ucheck").disabled = busy;
 }
+let failures = 0;
 async function poll() {
-  try { const r = await fetch("api/status"); if (r.ok) render(await r.json()); } catch (e) {}
+  try {
+    const r = await fetch("api/status");
+    if (r.ok) { render(await r.json()); failures = 0; $("conn").textContent = ""; }
+    else throw 0;
+  } catch (e) { if (++failures > 2) $("conn").textContent = "reconnecting…"; }
   setTimeout(poll, 1000);
 }
-poll(); startCam();
+
+// ---- log
+let logAfter = 0, logPid = null;
+async function pollLog() {
+  try {
+    const r = await fetch("api/logs?after=" + logAfter);
+    if (r.ok) {
+      const j = await r.json();
+      if (logPid !== null && j.pid !== logPid) {        // BlurIt restarted or updated
+        logPid = j.pid; logAfter = 0; $("log").value += "--- BlurIt restarted ---\n"; setTimeout(pollLog, 0); return;
+      }
+      logPid = j.pid;
+      if (j.lines.length) {
+        const ta = $("log"), atEnd = ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 20;
+        ta.value += j.lines.join("\n") + "\n";
+        if (atEnd) ta.scrollTop = ta.scrollHeight;
+      }
+      logAfter = j.last;
+    }
+  } catch (e) {}
+  setTimeout(pollLog, 2000);
+}
+$("logcopy").onclick = async () => {
+  let text = $("log").value;
+  try {
+    const r = await fetch("api/logs?full=1&after=999999999");
+    const j = await r.json();
+    if (j.supervisor && j.supervisor.length) text += "\n--- supervisor ---\n" + j.supervisor.join("\n") + "\n";
+  } catch (e) {}
+  const ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  if (!ok && navigator.clipboard) { try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {} }
+  $("logcopy").textContent = ok ? "Copied" : "Select the text and press Ctrl+C";
+  setTimeout(() => $("logcopy").textContent = "Copy log", 2000);
+};
+
+poll(); pollLog(); nextFrame(0);
 </script>
 </body>
 </html>

@@ -62,6 +62,12 @@ class Controller:
         self._presence_now = False
         self._block_started: float | None = None
         self._viewers = 0
+        self._viewer_until = 0.0
+        self._camera_blocked = False
+        self._latched = False
+        # called (outside locks) when a session has been gone for the grace
+        # period, just before everything is released; the app locks Windows here
+        self.on_session_expired: Callable[[bool], None] | None = None
         self._listeners: list[Callable[[State], None]] = []
         self._last_state: State | None = None
         self._notify_lock = threading.Lock()
@@ -77,6 +83,7 @@ class Controller:
             raise ValueError(f"mode must be one of {MODES}")
         with self._lock:
             self._mode = mode
+            self._latched = False
             if mode != "on":
                 self._block_started = None
         self._notify()
@@ -103,9 +110,31 @@ class Controller:
                 self._last_presence = self.clock()
         self._notify()
 
+    def report_camera_blocked(self, blocked: bool) -> None:
+        with self._lock:
+            self._camera_blocked = blocked
+        self._notify()
+
     def viewer_change(self, delta: int) -> None:
         with self._lock:
             self._viewers = max(0, self._viewers + delta)
+        self._notify()
+
+    def viewer_ping(self, seconds: float = 5.0) -> None:
+        """A web viewer fetched a frame; keep the camera on a little longer."""
+        with self._lock:
+            was = self.clock() < self._viewer_until
+            self._viewer_until = self.clock() + seconds
+        if not was:
+            self._notify()
+
+    def seed(self, mode: str, session: bool, screen_on: bool) -> None:
+        """Start from a previous instance's state (seamless update handoff)."""
+        with self._lock:
+            self._mode = mode if mode in MODES else "auto"
+            self._session = session
+            if screen_on and self._mode == "auto":
+                self._last_presence = self.clock()   # hold it up until the camera is back
         self._notify()
 
     def pin_unlocked(self) -> None:
@@ -115,10 +144,19 @@ class Controller:
         """Call periodically (e.g. every 0.5 s) to apply time based rules."""
         with self._lock:
             now = self.clock()
-            if (not self._session and self._session_lost_at is not None
-                    and now - self._session_lost_at >= self.cfg.session_end_grace_seconds):
+            expired = (not self._session and self._session_lost_at is not None
+                       and now - self._session_lost_at >= self.cfg.session_end_grace_seconds)
+            was_on = expired and self.state().screen_on
+        if expired:
+            if self.on_session_expired:
+                try:
+                    self.on_session_expired(was_on)
+                except Exception:
+                    log.exception("session-expired hook failed")
+            with self._lock:
                 self._session_lost_at = None
                 self._mode = "auto"
+                self._latched = False
                 self._block_started = None
         self._notify()
 
@@ -144,6 +182,12 @@ class Controller:
                 screen, reason = False, "no remote session"
             elif recent:
                 screen, reason = True, "someone detected"
+                if cfg.latch and session:
+                    self._latched = True
+            elif cfg.fail_closed and self._camera_blocked and session:
+                screen, reason = True, "camera covered or unavailable"
+            elif self._latched and session and cfg.latch:
+                screen, reason = True, "kept on until you switch it off"
             else:
                 screen, reason = False, "nobody detected"
 
@@ -159,6 +203,7 @@ class Controller:
                 self._block_started = None
 
             camera = (not cfg.camera_only_when_needed or session or self._viewers > 0
+                      or now < self._viewer_until
                       or self._mode == "on" or (self._mode == "auto" and session_ok))
             return State(self._mode, self._session, self._presence_now, age,
                          screen, blocked, reason, camera)

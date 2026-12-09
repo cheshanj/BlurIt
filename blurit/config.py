@@ -38,6 +38,15 @@ class Config:
     # only run the camera while a RustDesk session (or manual ON, or a web
     # viewer) needs it, so the webcam light is off otherwise
     camera_only_when_needed: bool = True
+    # fail closed: during a session, a camera that is covered, unplugged or
+    # not delivering frames counts as "someone is there"
+    fail_closed: bool = True
+    covered_brightness: float = 12.0          # mean grey level below this = covered/dark
+    covered_contrast: float = 5.0             # grey std-dev below this = covered/blank
+    covered_seconds: float = 3.0
+    # once triggered during a session, keep the screen on until you switch it
+    # off (or the session ends), instead of releasing after hold_seconds
+    latch: bool = False
 
     # --- RustDesk session detection -----------------------------------------
     # "auto" mode only engages while a RustDesk session is connected
@@ -47,6 +56,9 @@ class Config:
     # when the session drops, wait this long (covers reconnects), then turn
     # everything off and go back to auto mode so nobody is locked out
     session_end_grace_seconds: float = 30.0
+    # lock Windows when a RustDesk session ends, so the PC is never left
+    # unlocked and visible after you disconnect
+    lock_on_session_end: bool = True
 
     # --- input blocking / failsafe -----------------------------------------
     block_local_input: bool = True
@@ -63,6 +75,7 @@ class Config:
     )
     show_camera_preview: bool = True
     preview_width: int = 320
+    hide_cursor: bool = True                 # hide the mouse pointer on the local screens
 
     # --- web control page ---------------------------------------------------
     web_enabled: bool = True
@@ -72,6 +85,11 @@ class Config:
     web_bind: list = field(default_factory=lambda: ["tailscale"])
     web_token: str = ""
     stream_fps: int = 10
+
+    # --- over-the-air updates --------------------------------------------
+    update_repo: str = "cheshanj/BlurIt"
+    update_branch: str = "main"
+    update_check_hours: float = 6.0
 
     # --- misc ---------------------------------------------------------------
     tray_icon: bool = True
