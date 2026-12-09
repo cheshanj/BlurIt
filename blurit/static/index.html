@@ -62,6 +62,22 @@
   .steps li.done { color:var(--off); }
   .steps li.now { color:var(--fg); font-weight:600; }
   .steps li.fail { color:var(--on); }
+  .designs { display:grid; grid-template-columns:repeat(auto-fill, minmax(176px, 1fr)); gap:12px; }
+  .design { text-align:left; padding:8px; border-radius:10px; display:flex; flex-direction:column; gap:6px; }
+  .design.sel { border-color:var(--auto); box-shadow:0 0 0 1px var(--auto); }
+  .design b { font-size:14px; font-weight:600; }
+  .design small { color:var(--mute); font-size:12px; line-height:1.35; }
+  .mock { position:relative; aspect-ratio:16/9; border-radius:6px; overflow:hidden; display:flex; flex-direction:column;
+          align-items:center; justify-content:center; gap:2px; font-family:"Segoe UI", system-ui, sans-serif; }
+  .mock .mi { font-size:15px; line-height:1; }
+  .mock .mt { font-size:11px; font-weight:700; }
+  .mock .mm { font-size:6.5px; }
+  .mock .mp { width:30px; height:22px; background:#000; border:1px solid; margin-top:3px; }
+  .mock .mp.corner { position:absolute; right:6px; bottom:6px; width:24px; height:18px; margin:0; }
+  .mock .mclock { font-size:30px; font-weight:300; line-height:1; letter-spacing:-1px; }
+  .mock .band { position:absolute; left:0; right:0; height:7px;
+                background:repeating-linear-gradient(135deg, var(--stripe) 0 5px, #15120a 5px 9px); }
+  .mock .band.t { top:0; } .mock .band.b { bottom:0; }
 </style>
 </head>
 <body>
@@ -93,7 +109,7 @@
 
   <section class="card toggles">
     <h2>Settings</h2>
-    <label><input type="checkbox" data-s="show_camera_preview"><span>Show camera preview on the privacy screen<small>People at the PC see themselves, so they know they're on camera.</small></span></label>
+    <label><input type="checkbox" data-s="show_camera_preview"><span>Show camera preview on the privacy screen<small>People at the PC see themselves, so they know they're on camera. It only appears while the camera is giving a picture.</small></span></label>
     <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer on the privacy screen<small>Your pointer in RustDesk is not affected.</small></span></label>
     <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>After 30 seconds without a connection, then the privacy screen comes down.</small></span></label>
     <label><input type="checkbox" data-s="latch"><span>Keep the privacy screen on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
@@ -113,6 +129,13 @@
     </div>
     <div class="hint">Updates install in the background and switch over without taking the privacy screen down.
       If the new version has a problem, BlurIt goes back to the previous one by itself.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Privacy screen design</h2>
+    <div class="designs" id="designs"></div>
+    <div class="hint">Switching designs happens right away, even while the privacy screen is up, with no gap.
+      Without a working camera, the preview and the camera line are left off.</div>
   </section>
 
   <section class="card wide">
@@ -244,6 +267,40 @@ $("urollback").onclick = () => {
      {text: "Roll back", primary: true, onClick: () => startUpdateWatch("api/update/rollback", "Rolling back", null)}]);
 };
 
+// ---- privacy screen designs (little drawings of each one)
+let designsBuilt = false;
+function mockHtml(t) {
+  const bg = `background:linear-gradient(${t.top}, ${t.bottom})`;
+  const bands = t.stripes ? `<div class="band t" style="--stripe:${t.stripes}"></div><div class="band b" style="--stripe:${t.stripes}"></div>` : "";
+  let inner;
+  if (t.layout === "clock") {
+    inner = `<div class="mclock" style="color:${t.title_color}">2:05</div>
+             <div class="mm" style="color:${t.text_color}">Wednesday, December 9</div>
+             <div class="mm" style="color:${t.title_color};font-weight:700;margin-top:4px">${esc(t.title)}</div>
+             <div class="mp corner" style="border-color:${t.frame_color}"></div>`;
+  } else if (t.layout === "minimal") {
+    inner = `<div class="mm" style="color:${t.title_color}">${esc(t.title)}</div>
+             <div class="mp corner" style="border-color:${t.frame_color}"></div>`;
+  } else {
+    inner = `${t.icon ? `<div class="mi" style="color:${t.title_color}">${esc(t.icon)}</div>` : ""}
+             <div class="mt" style="color:${t.title_color}">${esc(t.title)}</div>
+             <div class="mm" style="color:${t.text_color}">This computer is being used remotely.</div>
+             <div class="mp" style="border-color:${t.frame_color}"></div>`;
+  }
+  return `<div class="mock" style="${bg}">${bands}${inner}</div>`;
+}
+function renderDesigns(s) {
+  const box = $("designs");
+  if (!designsBuilt && s.themes && s.themes.length) {
+    box.innerHTML = s.themes.map(t =>
+      `<button class="design" data-t="${esc(t.key)}">${mockHtml(t)}<b>${esc(t.label)}</b><small>${esc(t.description)}</small></button>`).join("");
+    box.querySelectorAll(".design").forEach(b => b.onclick = () => post("api/settings", {overlay_theme: b.dataset.t}));
+    designsBuilt = true;
+  }
+  const cur = s.settings && s.settings.overlay_theme;
+  box.querySelectorAll(".design").forEach(b => b.classList.toggle("sel", b.dataset.t === cur));
+}
+
 function fmtVer(v) {
   if (!v || !v.sha) return (v && v.message) || "unknown";
   return v.short + " · " + (v.message || "") + (v.date ? " (" + v.date.slice(0,10) + ")" : "");
@@ -267,6 +324,7 @@ function render(s) {
   for (const [k, v] of Object.entries(s.settings || {})) {
     const cb = document.querySelector(`[data-s="${k}"]`); if (cb) cb.checked = v;
   }
+  renderDesigns(s);
   const w = [];
   if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer).");
   if (!s.input_blocking_available) w.push("Local input blocking isn't available on this system.");

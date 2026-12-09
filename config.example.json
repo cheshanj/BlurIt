@@ -10,6 +10,7 @@
   "hotkey": "ctrl+alt+shift+p",
   "max_block_minutes": 240,
   "show_camera_preview": true,
+  "overlay_theme": "midnight",
   "web_port": 8765,
   "web_bind": [
     "tailscale"
