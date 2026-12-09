@@ -31,7 +31,10 @@
   .side-foot { margin-top:auto; padding:0 8px; color:var(--mute); font-size:12.5px; display:grid; gap:6px; }
   .side-foot .live { display:flex; gap:7px; align-items:center; }
   .side-foot .live::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--off); }
-  #conn { color:var(--warn); }
+  #conn { color:var(--warn); font-size:13.5px; font-weight:600; }
+  .top .state { flex-wrap:wrap; }
+  #conn:empty { display:none; }
+  .stale .badge, .stale .seg, .stale .why { opacity:.45; }
 
   /* ---- top bar */
   .content { min-width:0; display:flex; flex-direction:column; }
@@ -145,12 +148,12 @@
       <a href="#software" data-tab="software"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Updates<span class="dot" id="updot"></span></a>
       <a href="#log" data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Log</a>
     </nav>
-    <div class="side-foot"><span class="live">Live only. Nothing is recorded.</span><span id="conn"></span></div>
+    <div class="side-foot"><span class="live">Live only. Nothing is recorded.</span></div>
   </aside>
 
   <div class="content">
     <header class="top">
-      <div class="state"><span id="badge" class="badge">…</span><span class="why" id="whytop"></span></div>
+      <div class="state"><span id="badge" class="badge">…</span><span class="why" id="whytop"></span><span id="conn"></span></div>
       <div class="seg" role="group" aria-label="Privacy screen mode">
         <button data-m="auto">Auto</button><button data-m="on">On</button><button data-m="off">Off</button>
       </div>
@@ -448,9 +451,14 @@ let failures = 0;
 async function poll() {
   try {
     const r = await fetch("api/status");
-    if (r.ok) { render(await r.json()); failures = 0; $("conn").textContent = ""; }
+    if (r.ok) { render(await r.json()); failures = 0; $("conn").textContent = ""; document.body.classList.remove("stale"); }
     else throw 0;
-  } catch (e) { if (++failures > 2) $("conn").textContent = "reconnecting…"; }
+  } catch (e) {
+    if (++failures > 2) {   // don't leave an old "PRIVACY ON/off" looking current
+      $("conn").textContent = "Connection lost. Reconnecting… status may be out of date.";
+      document.body.classList.add("stale");
+    }
+  }
   setTimeout(poll, 1000);
 }
 
