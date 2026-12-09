@@ -19,6 +19,7 @@ def sup(monkeypatch, tmp_path):
     def fake_spawn(code_dir, takeover=None, seconds=30):
         p = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({seconds})"])
         s.workers[p.pid] = (p, code_dir)
+        s.ids[p.pid] = {p.pid}
         spawned.append((p.pid, code_dir, takeover))
         return p.pid
     monkeypatch.setattr(s, "spawn", fake_spawn)
@@ -80,3 +81,46 @@ def test_quit_flag_stops_restarts(sup):
     wait_exit(s.workers[pid][0])
     s.step()
     assert s.quit and len(spawned) == 1
+
+
+def test_flags_written_by_launcher_child_are_matched(sup):
+    """A venv python.exe launcher starts the real worker as a child process."""
+    s, calls, spawned, tmp_path = sup
+    pid = s.spawn(supervisor.CODE_DIR)
+    child = 999999
+    s.ids[pid].add(child)                      # what _track_children finds
+    (s.run / f"armed-{child}").write_text("1")
+    wait_exit(s.workers[pid][0])
+    s.step()
+    assert calls[:1] == ["lock"]
+    assert not (s.run / f"armed-{child}").exists()
+
+
+def test_healthy_from_child_pid_updates_pointer(sup, tmp_path):
+    s, calls, spawned, _ = sup
+    new_dir = tmp_path / "v3"
+    (new_dir / "blurit").mkdir(parents=True)
+    (new_dir / "blurit" / "__main__.py").write_text("")
+    pid = s.spawn(new_dir)
+    s.ids[pid].add(424242)
+    (s.run / "healthy-424242").write_text("1")
+    s.step()
+    assert supervisor.current_code_dir() == new_dir
+
+
+def test_track_children_finds_real_children(sup):
+    s, calls, spawned, _ = sup
+    p = subprocess.Popen([sys.executable, "-c",
+                          "import subprocess,sys,time; c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); time.sleep(30)"])
+    s.workers[p.pid] = (p, supervisor.CODE_DIR)
+    s.ids[p.pid] = {p.pid}
+    import time
+    for _ in range(50):
+        s._track_children()
+        if len(s.ids[p.pid]) > 1:
+            break
+        time.sleep(0.1)
+    assert len(s.ids[p.pid]) == 2
+    import psutil
+    for c in psutil.Process(p.pid).children(recursive=True):
+        c.kill()

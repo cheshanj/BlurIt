@@ -42,6 +42,10 @@ class App:
         self.takeover_from = takeover_from
         self.run_dir = run_dir()
         self.pid = os.getpid()
+        # The supervisor may know us by our parent's process id: on Windows a
+        # venv's python.exe is a small launcher that starts the real Python as
+        # a child. Status files are written under both ids so it always matches.
+        self.ids = sorted({self.pid, os.getppid()})
         self._armed = None
         self._stopping = False
         # while a new instance starts next to the old one during an update,
@@ -85,12 +89,13 @@ class App:
         if armed == self._armed:
             return
         self._armed = armed
-        flag = self.run_dir / f"armed-{self.pid}"
         try:
-            if armed:
-                flag.write_text("1")
-            else:
-                flag.unlink(missing_ok=True)
+            for i in self.ids:
+                flag = self.run_dir / f"armed-{i}"
+                if armed:
+                    flag.write_text("1")
+                else:
+                    flag.unlink(missing_ok=True)
         except OSError:
             log.exception("cannot write armed flag")
 
@@ -251,7 +256,8 @@ class App:
             def healthy():
                 time.sleep(20)
                 if not self._stopping:
-                    (self.run_dir / f"healthy-{self.pid}").write_text("1")
+                    for i in self.ids:
+                        (self.run_dir / f"healthy-{i}").write_text("1")
             threading.Thread(target=healthy, name="health", daemon=True).start()
 
     def run(self):
@@ -289,7 +295,8 @@ class App:
                 pass
         self.overlay.quit()
         # a deliberate stop is not a crash: the supervisor must not lock the PC
-        (self.run_dir / f"armed-{self.pid}").unlink(missing_ok=True)
+        for i in self.ids:
+            (self.run_dir / f"armed-{i}").unlink(missing_ok=True)
 
 
 _mutex = None

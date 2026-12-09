@@ -18,7 +18,9 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   .cam { position:relative; aspect-ratio:4/3; background:#000; border-radius:8px; overflow:hidden; }
   .cam img { width:100%; height:100%; object-fit:contain; display:block; }
-  .cam img:not([src]) { visibility:hidden; }
+  .cam img:not([src]), .cam img.err { visibility:hidden; }
+  .pin { font-family:Consolas, "Cascadia Mono", monospace; letter-spacing:2px; }
+  .linkbtn { background:none; border:0; color:var(--auto); padding:0 0 0 8px; font-size:13px; }
   .cam .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--mute); }
   .badge { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); }
   .badge.on { background:var(--on); border-color:var(--on); color:#fff; }
@@ -45,6 +47,21 @@
   textarea { width:100%; height:260px; background:#0b0d12; color:#c9d1d9; border:1px solid var(--line); border-radius:8px;
              font:12px/1.4 Consolas, "Cascadia Mono", monospace; padding:10px; resize:vertical; white-space:pre; }
   #conn { font-size:13px; color:var(--warn); }
+  .modal { position:fixed; inset:0; background:rgba(1,4,9,.72); display:none; place-items:center; z-index:10; padding:20px; }
+  .modal.open { display:grid; }
+  .dialog { width:min(460px,100%); background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px;
+            box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .dialog h3 { margin:0 0 8px; font-size:18px; }
+  .dialog p { margin:0 0 6px; color:var(--mute); }
+  .dialog .what { color:var(--fg); background:#0e1116; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:12px 0; font-size:14px; }
+  .dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  .dialog .actions button { padding:8px 16px; }
+  .dialog .actions .primary { background:var(--auto); border-color:var(--auto); color:#fff; }
+  .steps { list-style:none; padding:0; margin:12px 0 0; }
+  .steps li { padding:4px 0; color:var(--mute); }
+  .steps li.done { color:var(--off); }
+  .steps li.now { color:var(--fg); font-weight:600; }
+  .steps li.fail { color:var(--on); }
 </style>
 </head>
 <body>
@@ -67,6 +84,7 @@
       <dt>RustDesk</dt><dd id="session">–</dd>
       <dt>Camera</dt><dd id="presence">–</dd>
       <dt>Local input</dt><dd id="input">–</dd>
+      <dt>Unlock PIN</dt><dd><span id="pin" class="pin">••••••</span><button class="linkbtn" id="pinbtn">Show</button></dd>
     </dl>
     <div class="warn" id="warn"></div>
     <div class="hint">Auto turns the privacy screen on while you're connected with RustDesk and the camera sees someone.
@@ -103,6 +121,13 @@
     <textarea id="log" readonly spellcheck="false"></textarea>
   </section>
 </main>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle">
+  <div class="dialog">
+    <h3 id="mtitle"></h3>
+    <div id="mbody"></div>
+    <div class="actions" id="mactions"></div>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 if (location.search.includes("token=")) history.replaceState(null, "", location.pathname);
@@ -110,7 +135,11 @@ if (location.search.includes("token=")) history.replaceState(null, "", location.
 async function post(path, body) {
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) alertLine(j.error || ("request failed: " + r.status));
+  if (!r.ok) {
+    const msg = j.error || ("request failed: " + r.status);
+    if (updateWatch) { updateWatch = null; openDialog("Couldn't start", "<p>" + esc(msg) + "</p>", [{text: "Close", primary: true, onClick: closeDialog}]); }
+    else alertLine(msg);
+  }
   else render(j);
 }
 function alertLine(t) { $("warn").textContent = t; }
@@ -123,8 +152,8 @@ function nextFrame(delay) {
   if (!watching) return;
   camTimer = setTimeout(() => { cam.src = "snapshot.jpg?t=" + Date.now(); }, delay);
 }
-cam.onload = () => { $("cammsg").style.display = "none"; nextFrame(100); };
-cam.onerror = () => { $("cammsg").textContent = "Starting camera…"; $("cammsg").style.display = "grid"; nextFrame(1000); };
+cam.onload = () => { cam.classList.remove("err"); $("cammsg").style.display = "none"; nextFrame(100); };
+cam.onerror = () => { cam.classList.add("err"); $("cammsg").textContent = "Starting camera…"; $("cammsg").style.display = "grid"; nextFrame(1000); };
 $("camtoggle").onclick = () => {
   watching = !watching;
   $("camtoggle").textContent = watching ? "Stop camera view" : "Watch camera";
@@ -132,12 +161,88 @@ $("camtoggle").onclick = () => {
   else { clearTimeout(camTimer); cam.removeAttribute("src"); $("cammsg").textContent = "Camera view stopped"; $("cammsg").style.display = "grid"; }
 };
 
+// ---- unlock PIN (fetched only when you ask, hidden again after 30 s)
+let pinTimer = null;
+$("pinbtn").onclick = async () => {
+  if ($("pinbtn").textContent === "Hide") { hidePin(); return; }
+  try {
+    const j = await (await fetch("api/pin")).json();
+    $("pin").textContent = j.pin; $("pinbtn").textContent = "Hide";
+    clearTimeout(pinTimer); pinTimer = setTimeout(hidePin, 30000);
+  } catch (e) {}
+};
+function hidePin() { $("pin").textContent = "••••••"; $("pinbtn").textContent = "Show"; clearTimeout(pinTimer); }
+
 // ---- controls
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => post("api/mode", {mode: b.dataset.m}));
 document.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => post("api/settings", {[cb.dataset.s]: cb.checked}));
 $("ucheck").onclick = () => post("api/update/check");
-$("uinstall").onclick = () => { if (confirm("Install the update now? The privacy screen stays up while it switches over.")) post("api/update/install"); };
-$("urollback").onclick = () => { if (confirm("Go back to the previous version?")) post("api/update/rollback"); };
+// ---- in-page dialog (no browser pop-ups)
+let lastStatus = null, updateWatch = null;
+function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+function openDialog(title, html, buttons) {
+  $("mtitle").textContent = title;
+  $("mbody").innerHTML = html;
+  const a = $("mactions"); a.innerHTML = "";
+  for (const b of buttons) {
+    const el = document.createElement("button");
+    el.textContent = b.text; if (b.primary) el.className = "primary";
+    el.onclick = b.onClick; a.appendChild(el);
+  }
+  $("modal").classList.add("open");
+  const p = a.querySelector(".primary") || a.lastChild; if (p) p.focus();
+}
+function closeDialog() { $("modal").classList.remove("open"); updateWatch = null; }
+$("modal").addEventListener("click", e => { if (e.target === $("modal") && !updateWatch) closeDialog(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !updateWatch) closeDialog(); });
+
+const STEPS = [["downloading", "Download"], ["installing requirements", "Install requirements"],
+               ["testing new version", "Test the new version"], ["handing over", "Switch over"], ["done", "Running the new version"]];
+function renderUpdateDialog(s) {
+  const u = s.update || {};
+  const target = updateWatch.target;
+  const cur = (u.current && u.current.sha) || null;
+  const done = target ? cur === target : (cur !== updateWatch.fromSha || s.version !== updateWatch.fromVersion);
+  const failed = u.state === "failed" || u.state === "check failed";
+  let reached = STEPS.findIndex(([k]) => k === u.state);
+  if (done) reached = STEPS.length - 1;
+  const items = STEPS.map(([k, label], i) => {
+    if (k === "installing requirements" && reached > i && u.state !== k && !updateWatch.sawReq) return "";
+    const cls = done && i === STEPS.length - 1 ? "done" : i < reached ? "done" : i === reached ? (failed ? "fail" : "now") : "";
+    return `<li class="${cls}">${i < reached || (done && i === STEPS.length - 1) ? "✓" : i === reached ? "●" : "○"} ${esc(label)}</li>`;
+  }).join("");
+  if (u.state === "installing requirements") updateWatch.sawReq = true;
+  let text = "The privacy screen stays up the whole time. This page reconnects by itself.";
+  if (done) text = "Now running version " + esc(s.version) + ".";
+  if (failed) text = "The update didn't go through, so the current version is still running: " + esc(u.detail || "unknown error");
+  $("mbody").innerHTML = `<p>${text}</p><ul class="steps">${items}</ul>`;
+  if (done || failed) {
+    updateWatch = null;
+    $("mactions").innerHTML = "";
+    const b = document.createElement("button"); b.className = "primary"; b.textContent = "Close"; b.onclick = closeDialog;
+    $("mactions").appendChild(b); b.focus();
+    $("mtitle").textContent = done ? "Update complete" : "Update failed";
+  }
+}
+function startUpdateWatch(path, title, target) {
+  const cu = (lastStatus && lastStatus.update && lastStatus.update.current) || {};
+  updateWatch = {target, fromVersion: lastStatus && lastStatus.version, fromSha: cu.sha || null, sawReq: false};
+  openDialog(title, "<p>Starting…</p>", []);
+  post(path).then(() => { if (lastStatus && updateWatch) renderUpdateDialog(lastStatus); });
+}
+$("uinstall").onclick = () => {
+  const u = (lastStatus && lastStatus.update) || {}, l = u.latest || {};
+  openDialog("Install update?",
+    `<div class="what"><b>${esc(l.version ? "Version " + l.version : l.short || "Latest")}</b> · ${esc(l.short || "")}<br>${esc(l.message || "")}</div>
+     <p>It downloads and tests the new version in the background, then switches over. The privacy screen and input blocking stay on throughout.</p>`,
+    [{text: "Cancel", onClick: closeDialog},
+     {text: "Install update", primary: true, onClick: () => startUpdateWatch("api/update/install", "Updating BlurIt", l.sha)}]);
+};
+$("urollback").onclick = () => {
+  openDialog("Roll back?", "<p>Go back to the previous version. It switches over the same way, with no gap in the privacy screen.</p>",
+    [{text: "Cancel", onClick: closeDialog},
+     {text: "Roll back", primary: true, onClick: () => startUpdateWatch("api/update/rollback", "Rolling back", null)}]);
+};
 
 function fmtVer(v) {
   if (!v || !v.sha) return (v && v.message) || "unknown";
@@ -145,6 +250,8 @@ function fmtVer(v) {
 }
 function render(s) {
   if (!s || !s.mode) return;
+  lastStatus = s;
+  if (updateWatch) renderUpdateDialog(s);
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("sel", b.dataset.m === s.mode));
   $("badge").textContent = s.screen_on ? "PRIVACY ON" : "privacy off";
   $("badge").className = "badge " + (s.screen_on ? "on" : "off");
@@ -194,7 +301,8 @@ async function pollLog() {
     if (r.ok) {
       const j = await r.json();
       if (logPid !== null && j.pid !== logPid) {        // BlurIt restarted or updated
-        logPid = j.pid; logAfter = 0; $("log").value += "--- BlurIt restarted ---\n"; setTimeout(pollLog, 0); return;
+        // the new instance re-reads the log file, so start the view fresh
+        logPid = j.pid; logAfter = 0; $("log").value = ""; setTimeout(pollLog, 0); return;
       }
       logPid = j.pid;
       if (j.lines.length) {

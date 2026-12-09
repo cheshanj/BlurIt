@@ -105,6 +105,9 @@ def _make_handler(app):
                 if jpg is None:
                     return self._json({"error": "camera starting"}, 503)
                 return self._send(200, jpg, "image/jpeg")
+            if url.path == "/api/pin":
+                log.info("unlock PIN viewed from web (%s)", self.client_address[0])
+                return self._json({"pin": app.cfg.unlock_pin})
             if url.path == "/api/logs":
                 from .logbuf import ring, tail
                 try:

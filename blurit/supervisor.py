@@ -59,6 +59,9 @@ class Supervisor:
         self.extra = extra_args
         self.run = run_dir()
         self.workers: dict[int, tuple[subprocess.Popen, Path]] = {}
+        # process ids that belong to each worker: the one we started plus its
+        # children (a venv's python.exe launcher starts the real Python as a child)
+        self.ids: dict[int, set[int]] = {}
         self.restarts: deque[float] = deque()
         self.quit = False
 
@@ -70,18 +73,40 @@ class Supervisor:
         env.pop("PYTHONPATH", None)
         p = subprocess.Popen(args, cwd=str(code_dir), env=env)
         self.workers[p.pid] = (p, code_dir)
+        self.ids[p.pid] = {p.pid}
         log.info("started worker %s from %s%s", p.pid, code_dir,
                  f" (taking over from {takeover})" if takeover else "")
         return p.pid
 
+    def _track_children(self) -> None:
+        try:
+            import psutil
+        except ImportError:
+            return
+        for pid, (p, _d) in self.workers.items():
+            if p.poll() is None:
+                try:
+                    self.ids.setdefault(pid, {pid}).update(
+                        c.pid for c in psutil.Process(pid).children(recursive=True))
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+
+    def _owner(self, some_pid: int) -> int | None:
+        for pid, ids in self.ids.items():
+            if some_pid in ids:
+                return pid
+        return None
+
     def _cleanup_files(self, pid: int) -> None:
-        for name in (f"armed-{pid}", f"handoff-{pid}.json", f"ready-for-{pid}", f"healthy-{pid}"):
-            try:
-                (self.run / name).unlink()
-            except FileNotFoundError:
-                pass
+        for i in self.ids.pop(pid, {pid}):
+            for name in (f"armed-{i}", f"handoff-{i}.json", f"ready-for-{i}", f"healthy-{i}"):
+                try:
+                    (self.run / name).unlink()
+                except FileNotFoundError:
+                    pass
 
     def step(self) -> None:
+        self._track_children()
         # 1. handoff requests from a worker
         req = self.run / "update.json"
         if req.exists():
@@ -102,8 +127,9 @@ class Supervisor:
             except ValueError:
                 continue
             f.unlink(missing_ok=True)
-            if pid in self.workers:
-                new_dir = self.workers[pid][1]
+            owner = self._owner(pid)
+            if owner in self.workers:
+                new_dir = self.workers[owner][1]
                 cur = current_code_dir()
                 if new_dir.resolve() != cur.resolve():
                     write_pointer(new_dir, cur)
@@ -115,7 +141,7 @@ class Supervisor:
             if code is None:
                 continue
             del self.workers[pid]
-            armed = (self.run / f"armed-{pid}").exists()
+            armed = any((self.run / f"armed-{i}").exists() for i in self.ids.get(pid, {pid}))
             others = any(w.poll() is None for w, _ in self.workers.values())
             if (self.run / "quit").exists():
                 self.quit = True
