@@ -86,3 +86,22 @@ def test_pin_endpoint_requires_token():
         assert code == 200 and json.loads(body)["pin"] == "1"
     finally:
         srv.stop()
+
+
+
+def test_logo_served_without_token_and_help_page():
+    port = free_port()
+    srv = WebServer(FakeApp(port))
+    srv.start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(50):
+        if srv.urls:
+            break
+        time.sleep(0.05)
+    try:
+        code, body, hdrs = req(base + "/logo.svg")
+        assert code == 200 and hdrs["Content-Type"] == "image/svg+xml" and b"<svg" in body
+        code, body, _ = req(base + "/")
+        assert code == 401 and b"--show-access" in body and b"config.json" in body
+    finally:
+        srv.stop()

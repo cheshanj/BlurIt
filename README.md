@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="72" alt="BlurIt logo">
+
 # BlurIt
 
 A webcam-triggered privacy screen for an unattended Windows PC that you use
@@ -112,7 +114,14 @@ Uninstall with `scripts\uninstall.ps1`.
 ## Use
 
 From your other computer (on the same tailnet), open the control page link.
-The cookie remembers the token after the first visit.
+The cookie remembers the token after the first visit, so later you can open
+`http://<tailscale-ip>:8765/` without it. Lost the token? Through RustDesk, use
+the tray icon's **Open control page**, run `.\.venv\Scripts\python -m blurit --show-access`
+in the BlurIt folder, or copy `web_token` from `%APPDATA%\BlurIt\config.json`.
+
+The page has a sidebar with **Overview** (camera and status), **Privacy screen**
+(design and preview), **Settings**, **Updates** and **Log**. The Auto/On/Off
+switch and the privacy status stay at the top of every section.
 
 - **Auto**: privacy screen while you're connected *and* someone is detected.
 - **On**: privacy screen now (input is blocked only while a RustDesk session is connected).
