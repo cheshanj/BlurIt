@@ -1,0 +1,17 @@
+{
+  "camera_index": 0,
+  "trigger": "person_or_motion",
+  "motion_min_area_fraction": 0.02,
+  "motion_sustain_seconds": 2.0,
+  "hold_seconds": 15.0,
+  "require_rustdesk_session": true,
+  "session_end_grace_seconds": 30.0,
+  "block_local_input": true,
+  "hotkey": "ctrl+alt+shift+p",
+  "max_block_minutes": 240,
+  "show_camera_preview": true,
+  "web_port": 8765,
+  "web_bind": [
+    "tailscale"
+  ]
+}

@@ -1,0 +1,166 @@
+"""The decision logic: should the privacy screen be up right now?
+
+Pure Python with an injectable clock so it can be unit tested anywhere.
+
+Modes:
+    auto  - screen goes up while a RustDesk session is connected AND the
+            camera has seen someone within the last `hold_seconds`.
+    on    - screen forced up (manual override).
+    off   - screen forced down (manual override).
+
+Failsafes (so nobody is ever locked out of their own computer):
+    * When the RustDesk session ends and stays ended for
+      `session_end_grace_seconds`, the mode resets to auto, which means the
+      screen comes down (auto needs a session).
+    * Typing the unlock PIN on the local keyboard sets mode to off.
+    * Input blocking is released after `max_block_minutes` regardless.
+    * Input is only ever blocked while a RustDesk session is connected, so
+      the remote side can always undo it.
+    * If the BlurIt process exits or crashes, Windows removes the input
+      hooks and the overlay windows automatically.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+MODES = ("auto", "on", "off")
+
+
+@dataclass
+class State:
+    mode: str
+    session_active: bool
+    presence: bool
+    last_presence_age: float | None
+    screen_on: bool
+    input_blocked: bool
+    reason: str
+    camera_wanted: bool
+
+
+class Controller:
+    def __init__(self, cfg, clock: Callable[[], float] = time.monotonic):
+        self.cfg = cfg
+        self.clock = clock
+        self._lock = threading.RLock()
+        self._mode = "auto"
+        self._session = False
+        self._session_lost_at: float | None = None
+        self._last_presence: float | None = None
+        self._presence_now = False
+        self._block_started: float | None = None
+        self._viewers = 0
+        self._listeners: list[Callable[[State], None]] = []
+        self._last_state: State | None = None
+
+    # ---- inputs ------------------------------------------------------------
+    def set_mode(self, mode: str, source: str = "") -> None:
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
+        with self._lock:
+            self._mode = mode
+            if mode != "on":
+                self._block_started = None
+        self._notify()
+
+    def toggle(self) -> None:
+        with self._lock:
+            on = self.state().screen_on
+        self.set_mode("off" if on else "on")
+
+    def set_session(self, active: bool) -> None:
+        with self._lock:
+            now = self.clock()
+            if active:
+                self._session_lost_at = None
+            elif self._session and not active:
+                self._session_lost_at = now
+            self._session = active
+        self._notify()
+
+    def report_presence(self, present: bool) -> None:
+        with self._lock:
+            self._presence_now = present
+            if present:
+                self._last_presence = self.clock()
+        self._notify()
+
+    def viewer_change(self, delta: int) -> None:
+        with self._lock:
+            self._viewers = max(0, self._viewers + delta)
+        self._notify()
+
+    def pin_unlocked(self) -> None:
+        self.set_mode("off", source="pin")
+
+    def tick(self) -> None:
+        """Call periodically (e.g. every 0.5 s) to apply time based rules."""
+        with self._lock:
+            now = self.clock()
+            if (not self._session and self._session_lost_at is not None
+                    and now - self._session_lost_at >= self.cfg.session_end_grace_seconds):
+                self._session_lost_at = None
+                self._mode = "auto"
+                self._block_started = None
+        self._notify()
+
+    # ---- outputs -----------------------------------------------------------
+    def add_listener(self, fn: Callable[[State], None]) -> None:
+        self._listeners.append(fn)
+
+    def state(self) -> State:
+        with self._lock:
+            now = self.clock()
+            cfg = self.cfg
+            age = None if self._last_presence is None else now - self._last_presence
+            recent = self._presence_now or (age is not None and age <= cfg.hold_seconds)
+            # treat the grace period after a dropped session as "still connected"
+            session = self._session or self._session_lost_at is not None
+            session_ok = session or not cfg.require_rustdesk_session
+
+            if self._mode == "on":
+                screen, reason = True, "manual on"
+            elif self._mode == "off":
+                screen, reason = False, "manual off"
+            elif not session_ok:
+                screen, reason = False, "no remote session"
+            elif recent:
+                screen, reason = True, "someone detected"
+            else:
+                screen, reason = False, "nobody detected"
+
+            blocked = bool(screen and cfg.block_local_input and session)
+            if blocked:
+                if self._block_started is None:
+                    self._block_started = now
+                limit = cfg.max_block_minutes * 60
+                if limit > 0 and now - self._block_started >= limit:
+                    blocked = False
+                    reason += " (input block time limit reached)"
+            else:
+                self._block_started = None
+
+            camera = (not cfg.camera_only_when_needed or session
+                      or self._mode == "on" or self._viewers > 0)
+            return State(self._mode, self._session, self._presence_now, age,
+                         screen, blocked, reason, camera)
+
+    def _notify(self) -> None:
+        st = self.state()
+        key = (st.mode, st.session_active, st.screen_on, st.input_blocked,
+               st.camera_wanted, st.reason)
+        last = self._last_state
+        if last is not None and key == (last.mode, last.session_active, last.screen_on,
+                                        last.input_blocked, last.camera_wanted, last.reason):
+            return
+        self._last_state = st
+        for fn in list(self._listeners):
+            try:
+                fn(st)
+            except Exception:  # listeners must never break the controller
+                import logging
+                logging.getLogger(__name__).exception("listener failed")

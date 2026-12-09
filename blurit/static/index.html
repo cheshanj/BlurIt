@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlurIt</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --card:#161b22; --line:#2a313c; --fg:#e6edf3; --mute:#8b949e;
+          --on:#e5534b; --off:#3fb950; --auto:#539bf5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:980px; margin:0 auto; padding:24px; display:grid; gap:18px;
+         grid-template-columns: minmax(0,1.6fr) minmax(260px,1fr); }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  h1 { grid-column:1/-1; margin:0; font-size:22px; display:flex; align-items:center; gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .cam { position:relative; aspect-ratio:4/3; background:#000; border-radius:8px; overflow:hidden; }
+  .cam img { width:100%; height:100%; object-fit:contain; display:block; }
+  .cam .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--mute); }
+  .badge { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); }
+  .badge.on { background:var(--on); border-color:var(--on); color:#fff; }
+  .badge.off { color:var(--off); border-color:var(--off); }
+  .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:6px 0 14px; }
+  .seg button { font:inherit; padding:12px 0; border-radius:8px; border:1px solid var(--line);
+                background:#0e1116; color:var(--fg); cursor:pointer; }
+  .seg button.sel[data-m=auto] { background:var(--auto); border-color:var(--auto); }
+  .seg button.sel[data-m=on] { background:var(--on); border-color:var(--on); }
+  .seg button.sel[data-m=off] { background:var(--off); border-color:var(--off); color:#08130a; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; }
+  dt { color:var(--mute); } dd { margin:0; }
+  .warn { color:#f0b72f; margin-top:12px; font-size:14px; }
+  .hint { color:var(--mute); font-size:13px; margin-top:12px; }
+  .row { display:flex; justify-content:space-between; align-items:center; margin-top:10px; color:var(--mute); font-size:13px; }
+  .row button { font:inherit; background:none; border:1px solid var(--line); color:var(--fg); border-radius:6px; padding:4px 10px; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BlurIt <span id="badge" class="badge">…</span></h1>
+  <section class="card">
+    <div class="cam"><img id="cam" alt="Live camera"><div class="msg" id="cammsg">Camera off</div></div>
+    <div class="row"><span>Live only. Nothing is recorded.</span><button id="camtoggle">Stop camera view</button></div>
+  </section>
+  <section class="card">
+    <div>Privacy screen</div>
+    <div class="seg">
+      <button data-m="auto">Auto</button><button data-m="on">On</button><button data-m="off">Off</button>
+    </div>
+    <dl>
+      <dt>Screen</dt><dd id="screen">–</dd>
+      <dt>Why</dt><dd id="reason">–</dd>
+      <dt>RustDesk</dt><dd id="session">–</dd>
+      <dt>Camera</dt><dd id="presence">–</dd>
+      <dt>Local input</dt><dd id="input">–</dd>
+    </dl>
+    <div class="warn" id="warn"></div>
+    <div class="hint">Auto turns the privacy screen on while you're connected with RustDesk and the camera sees someone.
+      Hotkey from RustDesk: <b id="hotkey"></b>. Someone at the PC can unlock with your PIN + Enter, or Ctrl+Alt+Del.</div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+if (location.search.includes("token=")) history.replaceState(null, "", location.pathname);
+let watching = true;
+function startCam() { $("cam").src = "stream.mjpg?t=" + Date.now(); }
+$("cam").onload = () => { $("cammsg").style.display = "none"; };
+$("cam").onerror = () => { $("cammsg").style.display = "grid"; if (watching) setTimeout(startCam, 3000); };
+$("camtoggle").onclick = () => {
+  watching = !watching;
+  if (watching) startCam(); else { $("cam").removeAttribute("src"); $("cammsg").style.display = "grid"; }
+  $("camtoggle").textContent = watching ? "Stop camera view" : "Watch camera";
+};
+document.querySelectorAll(".seg button").forEach(b => b.onclick = async () => {
+  const r = await fetch("api/mode", {method:"POST", headers:{"Content-Type":"application/json"},
+                                      body: JSON.stringify({mode: b.dataset.m})});
+  if (r.ok) render(await r.json());
+});
+function render(s) {
+  document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("sel", b.dataset.m === s.mode));
+  $("badge").textContent = s.screen_on ? "PRIVACY ON" : "privacy off";
+  $("badge").className = "badge " + (s.screen_on ? "on" : "off");
+  $("screen").textContent = s.screen_on ? "On (local monitors covered)" : "Off";
+  $("reason").textContent = s.reason;
+  $("session").textContent = s.session_active ? "Connected" : "Not connected";
+  $("presence").textContent = s.camera_error ? "Error: " + s.camera_error
+      : !s.camera_running ? "Idle (turns on during a RustDesk session)"
+      : s.presence ? "Someone / motion detected" : "Clear";
+  $("input").textContent = s.input_blocked ? "Blocked (RustDesk still works)" : "Allowed";
+  $("hotkey").textContent = s.hotkey;
+  const w = [];
+  if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer), so your remote view will show the privacy screen too.");
+  if (!s.input_blocking_available) w.push("Local input blocking isn't available on this system.");
+  $("warn").textContent = w.join(" ");
+}
+async function poll() {
+  try { const r = await fetch("api/status"); if (r.ok) render(await r.json()); } catch (e) {}
+  setTimeout(poll, 1000);
+}
+poll(); startCam();
+</script>
+</body>
+</html>

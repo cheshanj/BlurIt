@@ -1,0 +1,111 @@
+"""Configuration loading.
+
+Settings live in a JSON file (default: %APPDATA%\\BlurIt\\config.json).
+Missing keys fall back to the defaults below. On first run the file is
+created with a random access token and a random 6 digit unlock PIN.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+
+def default_config_path() -> Path:
+    base = os.environ.get("APPDATA") or os.path.join(Path.home(), ".config")
+    return Path(base) / "BlurIt" / "config.json"
+
+
+@dataclass
+class Config:
+    # --- camera / detection -------------------------------------------------
+    camera_index: int = 0
+    camera_width: int = 640
+    camera_height: int = 480
+    camera_fps: int = 15
+    # "person"  : face or body detected
+    # "motion"  : any significant motion
+    # "person_or_motion": person, or motion that lasts motion_sustain_seconds
+    trigger: str = "person_or_motion"
+    motion_min_area_fraction: float = 0.02   # share of frame that must change
+    motion_sustain_seconds: float = 2.0
+    person_check_interval: float = 0.4       # seconds between body/face checks
+    # keep the privacy screen up this long after the last detection
+    hold_seconds: float = 15.0
+    # only run the camera while a RustDesk session (or manual ON, or a web
+    # viewer) needs it, so the webcam light is off otherwise
+    camera_only_when_needed: bool = True
+
+    # --- RustDesk session detection -----------------------------------------
+    # "auto" mode only engages while a RustDesk session is connected
+    require_rustdesk_session: bool = True
+    rustdesk_process_names: list = field(
+        default_factory=lambda: ["rustdesk.exe"])
+    # when the session drops, wait this long (covers reconnects), then turn
+    # everything off and go back to auto mode so nobody is locked out
+    session_end_grace_seconds: float = 30.0
+
+    # --- input blocking / failsafe -----------------------------------------
+    block_local_input: bool = True
+    unlock_pin: str = ""                     # typed on the local keyboard + Enter
+    # remote hotkey (sent through RustDesk) that toggles the privacy screen
+    hotkey: str = "ctrl+alt+shift+p"
+    # absolute safety net: release input after this many minutes (0 = never)
+    max_block_minutes: float = 240.0
+
+    # --- overlay ------------------------------------------------------------
+    overlay_message: str = (
+        "This computer is being used remotely.\n"
+        "This area is monitored by camera. Nothing is recorded."
+    )
+    show_camera_preview: bool = True
+    preview_width: int = 320
+
+    # --- web control page ---------------------------------------------------
+    web_enabled: bool = True
+    web_port: int = 8765
+    # "tailscale" binds to the Tailscale 100.x address(es) + localhost only.
+    # Or give explicit addresses, e.g. ["0.0.0.0"] (not recommended).
+    web_bind: list = field(default_factory=lambda: ["tailscale"])
+    web_token: str = ""
+    stream_fps: int = 10
+
+    # --- misc ---------------------------------------------------------------
+    tray_icon: bool = True
+    log_level: str = "INFO"
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> tuple["Config", Path]:
+        path = Path(path) if path else default_config_path()
+        data: dict = {}
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        known = {f.name for f in fields(cls)}
+        cfg = cls(**{k: v for k, v in data.items() if k in known})
+        changed = not path.exists()
+        if not cfg.web_token:
+            cfg.web_token = secrets.token_urlsafe(18)
+            changed = True
+        if not cfg.unlock_pin:
+            cfg.unlock_pin = "".join(secrets.choice("0123456789") for _ in range(6))
+            changed = True
+        cfg.validate()
+        if changed:
+            cfg.save(path)
+        return cfg, path
+
+    def validate(self) -> None:
+        if self.trigger not in ("person", "motion", "person_or_motion"):
+            raise ValueError(f"trigger must be person, motion or person_or_motion, not {self.trigger!r}")
+        if not str(self.unlock_pin).isdigit():
+            raise ValueError("unlock_pin must contain digits only")
+        self.unlock_pin = str(self.unlock_pin)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(asdict(self), fh, indent=2)
