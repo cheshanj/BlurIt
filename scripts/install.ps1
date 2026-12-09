@@ -26,13 +26,24 @@ if ($consoleUser -and ($consoleUser -ne $me.Name)) {
     if ($answer -ne "y") { exit 1 }
 }
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if ($py) { $pyExe = "python"; $pyArgs = @() }
-elseif (Get-Command py -ErrorAction SilentlyContinue) { $pyExe = "py"; $pyArgs = @("-3") }
-else { throw "Python not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
+# Find a real Python. The "python" Microsoft Store shortcut in WindowsApps
+# only opens the Store, so skip it.
+$pyExe = $null; $pyArgs = @()
+$userPythons = Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending
+if ($userPythons) { $pyExe = $userPythons[0].FullName }
+if (-not $pyExe) {
+    $cmd = Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike "*\WindowsApps\*" } | Select-Object -First 1
+    if ($cmd) { $pyExe = $cmd.Source }
+}
+if (-not $pyExe -and (Get-Command py -ErrorAction SilentlyContinue)) { $pyExe = "py"; $pyArgs = @("-3") }
+if (-not $pyExe) { throw "Python not found. Install it from https://www.python.org/downloads/windows/ (tick 'Add python.exe to PATH')." }
+Write-Host "Using Python: $pyExe"
 
-Write-Host "Creating virtual environment in $venv"
-& $pyExe @pyArgs -m venv $venv
+if (-not (Test-Path "$venv\Scripts\python.exe")) {
+    Write-Host "Creating virtual environment in $venv"
+    & $pyExe @pyArgs -m venv $venv
+}
 & "$venv\Scripts\python.exe" -m pip install --upgrade pip
 & "$venv\Scripts\python.exe" -m pip install -r (Join-Path $repo "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
