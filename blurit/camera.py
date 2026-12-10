@@ -15,6 +15,7 @@ import time
 import cv2
 import numpy as np
 
+from .config import Config
 from .detector import PresenceDetector
 
 log = logging.getLogger(__name__)
@@ -148,27 +149,34 @@ class Camera(threading.Thread):
     # ---- thread --------------------------------------------------------------
     def _open_index(self, index: int) -> tuple[cv2.VideoCapture, np.ndarray] | None:
         backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if sys.platform == "win32" else (cv2.CAP_ANY,)
-        native_format = sys.platform == "win32" and self.cfg.camera_backend in ("msmf", "dshow")
-        if native_format:
+        formats = ("configured",)
+        if sys.platform == "win32" and self.cfg.camera_backend in ("msmf", "dshow"):
             backends = (cv2.CAP_MSMF,) if self.cfg.camera_backend == "msmf" else (cv2.CAP_DSHOW,)
+            formats = ("native",)
+        elif sys.platform == "win32":
+            # Some USB cameras return black frames if their default format is overwritten.
+            requested = (self.cfg.camera_width, self.cfg.camera_height, self.cfg.camera_fps)
+            if requested == (Config.camera_width, Config.camera_height, Config.camera_fps):
+                formats = ("native", "configured")
         for backend in backends:
             cap = cv2.VideoCapture(index, backend)
             usable = False
             try:
                 if not cap.isOpened():
                     continue
-                if not native_format:
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
-                    cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
-                for _ in range(12):
-                    if self._stop.is_set():
-                        return None
-                    ok, frame = cap.read()
-                    if ok and frame is not None:
-                        usable = True
-                        return cap, frame
-                    self._stop.wait(0.05)
+                for capture_format in formats:
+                    if capture_format == "configured":
+                        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
+                        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
+                        cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
+                    for _ in range(12):
+                        if self._stop.is_set():
+                            return None
+                        ok, frame = cap.read()
+                        if ok and frame is not None:
+                            usable = True
+                            return cap, frame
+                        self._stop.wait(0.05)
             except cv2.error:
                 log.debug("camera %d backend %d failed", index, backend, exc_info=True)
             finally:

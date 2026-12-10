@@ -142,7 +142,7 @@ The page has a sidebar with **Overview** (camera and status), **Privacy screen**
 - **Camera & detection**: what triggers the screen (a person, a person or
   lasting motion, or any motion), motion sensitivity, how long motion must last
   and how long the screen stays up. **Find cameras** tries each camera and
-  shows a picture from each. If the Windows Camera app shows a picture but BlurIt shows black, try **Windows capture mode → Media Foundation (camera defaults)**, run **Find cameras** again, and select the matching preview.
+  shows a picture from each. On Windows, **Automatic** first tries the webcam's native format with the default camera settings. If you set a custom capture size or frame rate, Automatic requests those values. If the preview is still black, try **Windows capture mode → Media Foundation (camera defaults)**, run **Find cameras** again, and select the matching preview.
 - **Change PIN** next to the unlock PIN on the Overview.
 
 - **Auto**: privacy screen while you're connected *and* someone is detected.

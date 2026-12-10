@@ -80,3 +80,34 @@ def test_explicit_media_foundation_keeps_camera_defaults(monkeypatch):
     handle, picture = webcam._open_index(2)
     assert opened == [(2, cv2.CAP_MSMF)]
     assert handle is cap and picture is frame
+
+
+@pytest.mark.parametrize("width,native_reads,expect_configured", [
+    (640, True, False),    # desktop USB webcam gives black frames after set()
+    (640, False, True),    # driver needs a requested format before it delivers frames
+    (800, True, True),     # respect an explicitly customized format
+])
+def test_windows_auto_format(monkeypatch, width, native_reads, expect_configured):
+    settings = {}
+    native_frame = np.full((16, 16, 3), 128, dtype=np.uint8)
+    configured_frame = np.zeros_like(native_frame)
+
+    def read():
+        if settings:
+            return True, configured_frame
+        return (True, native_frame) if native_reads else (False, None)
+
+    cap = SimpleNamespace(isOpened=lambda: True, read=read, set=settings.__setitem__)
+    monkeypatch.setattr(camera, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda index, backend: cap)
+    webcam = camera.Camera(Config(camera_width=width), None)
+    monkeypatch.setattr(webcam._stop, "wait", lambda timeout: False)
+    handle, frame = webcam._open_index(0)
+    assert handle is cap
+    if expect_configured:
+        assert settings == {cv2.CAP_PROP_FRAME_WIDTH: width,
+                            cv2.CAP_PROP_FRAME_HEIGHT: 480, cv2.CAP_PROP_FPS: 15}
+        assert frame is configured_frame
+    else:
+        assert not settings
+        assert frame is native_frame
