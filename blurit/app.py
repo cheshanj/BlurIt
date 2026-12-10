@@ -147,6 +147,7 @@ class App:
             "session_active": st.session_active,
             "presence": st.presence,
             "seconds_since_presence": st.last_presence_age,
+            "windows_camera_modes": sys.platform == "win32",
             "camera_running": self.camera.latest()[1] is not None,
             "camera_blocked": self.camera.blocked,
             "camera_error": self.camera.error,
@@ -155,7 +156,7 @@ class App:
             "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
             "settings": {k: getattr(self.cfg, k) for k in
-                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index")},
+                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index", "camera_backend")},
             "scheduled": st.scheduled,
             "cameras": self.camera.scan_status(),
             "themes": themes.catalog(),
@@ -179,16 +180,18 @@ class App:
                 updates[k] = v
             elif k == "schedule":
                 updates[k] = clean_rules(v)
+            elif k == "camera_backend" and v in ("auto", "msmf", "dshow"):
+                updates[k] = v
             elif k == "camera_index" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 9:
                 updates[k] = v
             else:
                 raise ValueError(f"can't set {k} to {v!r}")
-        old_camera = self.cfg.camera_index
+        old_camera = (self.cfg.camera_index, self.cfg.camera_backend)
         for k, v in updates.items():
             setattr(self.cfg, k, v)
             log.info("setting %s = %s", k, v)
         self.cfg.save(self.config_path)
-        if self.cfg.camera_index != old_camera:
+        if (self.cfg.camera_index, self.cfg.camera_backend) != old_camera:
             self.camera.reopen()
         self.overlay.apply_theme()
         self.overlay.set_preview_visible(self.cfg.show_camera_preview)

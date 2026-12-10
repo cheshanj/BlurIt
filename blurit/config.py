@@ -29,6 +29,7 @@ OLD_DEFAULT_MESSAGES = (
 class Config:
     # --- camera / detection -------------------------------------------------
     camera_index: int = 0
+    camera_backend: str = "auto"
     camera_width: int = 640
     camera_height: int = 480
     camera_fps: int = 15

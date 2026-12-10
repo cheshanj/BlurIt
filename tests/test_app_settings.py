@@ -59,3 +59,9 @@ def test_change_pin(tmp_path):
     for bad in ("12", "12ab", "1234567890123", "\uff11\uff12\uff13\uff14", "\u0661\u0662\u0663\u0664"):
         with pytest.raises(ValueError):
             App.change_pin(a, bad)
+
+
+def test_capture_mode_change_reopens_camera(tmp_path):
+    app = fake(tmp_path)
+    App.change_settings(app, {"camera_backend": "msmf"})
+    assert app.cfg.camera_backend == "msmf" and app.camera.calls == ["reopen"]
