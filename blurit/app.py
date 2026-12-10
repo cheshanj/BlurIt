@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import __version__, logo, themes
-from .config import Config
+from .config import HEADS_UP_POSITIONS, Config
 
 log = logging.getLogger("blurit")
 
@@ -156,7 +156,8 @@ class App:
             "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
             "settings": {k: getattr(self.cfg, k) for k in
-                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index", "camera_backend")},
+                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index",
+                                                      "camera_backend", "heads_up_position")},
             "scheduled": st.scheduled,
             "cameras": self.camera.scan_status(),
             "themes": themes.catalog(),
@@ -177,6 +178,8 @@ class App:
             elif k == "trigger" and v in TRIGGERS:
                 updates[k] = v
             elif k == "overlay_theme" and v in themes.THEMES:
+                updates[k] = v
+            elif k == "heads_up_position" and v in HEADS_UP_POSITIONS:
                 updates[k] = v
             elif k == "schedule":
                 updates[k] = clean_rules(v)

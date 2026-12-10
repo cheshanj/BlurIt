@@ -95,15 +95,95 @@ def test_heads_up_badge_follows_the_privacy_screen(overlay):
     assert not o._badges_shown
     o._set_visible(True)
     assert o._badges_shown and len(o._badges) == len(o._screens)
+    assert all(b.shown for b in o._badges)
     o._set_heads_text("Privacy screen on \u00b7 someone detected")
     assert o._badges[0].text.endswith("someone detected")
     o.cfg.heads_up = False
     o._sync_badges()
-    assert not o._badges_shown
+    assert not o._badges_shown and not any(b.shown for b in o._badges)
     o.cfg.heads_up = True
     o._sync_badges()
     o._set_visible(False)
-    assert not o._badges_shown
+    assert not o._badges_shown and not any(b.shown for b in o._badges)
+
+
+def test_badge_sits_clear_of_title_bars(overlay):
+    o = overlay
+    o._set_visible(True)
+    b = o._badges[0]
+    mx, my, mw, mh = b.rect
+    x, y, w, h = b.rect_now()
+    # default: bottom right, inside the screen, away from the top edge and the scroll bar
+    assert x + w <= mx + mw - 20 and y + h <= my + mh and y > my + mh / 2 and x > mx + mw / 2
+    # the taskbar's space (outside the work area) stays clear
+    assert b.place(work=(mx, my, mw, mh - 48))
+    assert b.rect_now()[1] + h <= my + mh - 48
+    for pos in ("bottom-left", "bottom-center", "top-center"):
+        assert b.place(pos)
+    assert b.rect_now()[1] < my + 40
+    assert not b.place("top-center")          # nothing moves when nothing changed
+
+
+def test_badge_follows_the_taskbar_and_the_setting(overlay):
+    o = overlay
+    o._set_visible(True)
+    b = o._badges[0]
+    mx, my, mw, mh = b.rect
+
+    class FakeWin32:                           # just what the badge watcher asks Windows
+        def work_area(self, rect):
+            return (mx, my, mw, mh - 100)      # a tall taskbar
+
+        def cursor_pos(self):
+            return None
+
+        def raise_(self, hwnd):
+            pass
+
+    o.win32 = FakeWin32()
+    o._watch_badges()
+    x, y, w, h = b.rect_now()
+    assert y + h <= my + mh - 100 and x + w <= mx + mw
+    o.cfg.heads_up_position = "bottom-left"
+    o._watch_badges()
+    assert b.rect_now()[0] < mx + 50 and b.rect_now()[1] == y
+
+
+def test_badge_steps_aside_for_the_pointer(overlay):
+    o = overlay
+    where = [None]
+    o._pointer = lambda: where[0]
+    o._set_visible(True)
+    b = o._badges[0]
+    assert b.shown
+    x, y, w, h = b.rect_now()
+    where[0] = (x + w // 2, y + h // 2)        # pointer on the badge
+    o._sync_badges(keep=False)
+    assert b.dodging and not b.shown and o._badges_shown
+    where[0] = (x - 50, y + h // 2)            # close by: stays out of the way
+    o._sync_badges(keep=False)
+    assert not b.shown
+    where[0] = (x - 300, y - 300)              # gone: it comes back
+    o._sync_badges(keep=False)
+    assert b.shown and not b.dodging
+    o._set_visible(False)
+    where[0] = (x, y)
+    o._set_visible(True)                       # never pops up under the pointer
+    assert not b.shown
+
+
+def test_badge_shortens_after_a_while(overlay):
+    o = overlay
+    o._set_visible(True)
+    o._set_heads_text("Privacy screen on \u00b7 scheduled privacy until 6:00 PM")
+    b = o._badges[0]
+    wide = b.size[0]
+    assert b.text.endswith("6:00 PM")
+    o._heads_full_until = 0
+    o._show_heads_text()
+    assert b.text == "Privacy screen on" and b.size[0] < wide
+    o._set_heads_text("Privacy screen on \u00b7 someone detected")   # news: the reason shows again
+    assert b.text.endswith("someone detected")
 
 
 def test_frost_hides_detail():

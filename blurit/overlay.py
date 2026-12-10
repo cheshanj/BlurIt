@@ -88,6 +88,16 @@ class _Win32:
         u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
         u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+        u.MonitorFromPoint.restype = wintypes.HMONITOR
+        u.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        self.MONITORINFO = MONITORINFO
         self.u = u
         self.wintypes = wintypes
 
@@ -132,6 +142,24 @@ class _Win32:
         self.u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex)
         r, g, b = key_rgb
         self.u.SetLayeredWindowAttributes(hwnd, r | (g << 8) | (b << 16), 240, 0x1 | 0x2)  # COLORKEY | ALPHA
+
+    def work_area(self, rect):
+        """The part of rect's monitor not covered by the taskbar (left, top, width, height)."""
+        ctypes, wt = self.ctypes, self.wintypes
+        x, y, w, h = rect
+        hmon = self.u.MonitorFromPoint(wt.POINT(x + w // 2, y + h // 2), 2)  # MONITOR_DEFAULTTONEAREST
+        mi = self.MONITORINFO()
+        mi.cbSize = ctypes.sizeof(mi)
+        if not hmon or not self.u.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return rect
+        r = mi.rcWork
+        return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+    def cursor_pos(self):
+        pt = self.wintypes.POINT()
+        if self.u.GetCursorPos(self.ctypes.byref(pt)):
+            return (pt.x, pt.y)
+        return None
 
     def place_below(self, hwnd: int, above: int, rect=None, show: bool = False) -> None:
         """Put hwnd directly under ``above`` in the z-order (both stay topmost)."""
@@ -357,18 +385,25 @@ def _round_rect(c: tk.Canvas, x0, y0, x1, y1, r, **kw):
 
 
 class _Badge:
-    """The heads-up badge for the RustDesk view: a small pill at the top of a
-    monitor. It sits directly UNDER that monitor's privacy screen, so people
-    at the PC never see it, while RustDesk (which can't see the privacy
-    screen) shows it on top of the desktop."""
+    """The heads-up badge for the RustDesk view: a small pill in a corner of a
+    monitor, kept clear of the taskbar and of window title bars. It sits
+    directly UNDER that monitor's privacy screen, so people at the PC never
+    see it, while RustDesk (which can't see the privacy screen) shows it on
+    top of the desktop. It gets out of the way when the pointer comes near."""
 
     KEY = (1, 2, 3)          # see-through colour around the rounded corners
     KEY_HEX = "#010203"
     THUMB_W = 112
+    EDGE_X = 24              # px from the left/right edge: clear of scroll bars
+    EDGE_Y = 12              # px from the taskbar (or the top edge)
+    NEAR = 40                # the pointer this close makes the badge step aside...
+    CLEAR = 72               # ...until it is this far away again
 
-    def __init__(self, root: tk.Tk, rect, win32: _Win32 | None):
+    def __init__(self, root: tk.Tk, rect, win32: _Win32 | None, position: str = "bottom-right"):
         self.rect = rect
         self.win32 = win32
+        self.position = position
+        self.work = win32.work_area(rect) if win32 else rect
         mx, my, mw, mh = rect
         self.sc = sc = max(0.75, min(mw, mh) / 1080)
         self.top = top = tk.Toplevel(root, bg=self.KEY_HEX)
@@ -382,6 +417,10 @@ class _Badge:
         self.text = ""
         self.photo = None
         self.size = (0, 0)
+        self.pos = (0, 0)
+        self._geo = None
+        self.shown = False
+        self.dodging = False     # stepped aside for the pointer
         self._draw()
         top.update_idletasks()
         self.hwnd = None
@@ -415,9 +454,29 @@ class _Badge:
         c.create_text(x, h / 2, text="\u25CF", anchor="w", fill="#ff5a5a", font=self.font)
         c.create_text(x + dot_w + 8 * sc, h / 2, text=self.text, anchor="w", fill="#ffffff", font=self.font)
         self.size = (int(w) + 1, int(h) + 1)
-        mx, my, mw, mh = self.rect
-        self.pos = (mx + (mw - self.size[0]) // 2, my + int(12 * sc))
-        self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.pos[0]}+{self.pos[1]}")
+        self.place()
+
+    def place(self, position: str | None = None, work=None) -> bool:
+        """Put the badge in its corner of the work area. True if it moved."""
+        if position:
+            self.position = position
+        if work:
+            self.work = work
+        wx, wy, ww, wh = self.work
+        bw, bh = self.size
+        ex, ey = int(self.EDGE_X * self.sc), int(self.EDGE_Y * self.sc)
+        vert, _, horiz = self.position.partition("-")
+        x = (wx + ex if horiz == "left" else
+             wx + ww - bw - ex if horiz == "right" else
+             wx + (ww - bw) // 2)
+        y = wy + ey if vert == "top" else wy + wh - bh - ey
+        pos = (x, y)
+        geo = f"{bw}x{bh}+{x}+{y}"
+        if geo == self._geo:
+            return False
+        self.pos, self._geo = pos, geo
+        self.top.geometry(geo)
+        return True
 
     def set(self, text: str, photo=None):
         if text != self.text or photo is not self.photo:
@@ -429,7 +488,18 @@ class _Badge:
     def rect_now(self):
         return (*self.pos, *self.size)
 
+    def near(self, point) -> bool:
+        """Is the pointer close to the badge? (A wider margin once it has
+        stepped aside, so it doesn't flicker at the edge.)"""
+        if point is None:
+            return False
+        m = (self.CLEAR if self.dodging else self.NEAR) * self.sc
+        x, y, w, h = self.rect_now()
+        px, py = point
+        return x - m <= px <= x + w + m and y - m <= py <= y + h + m
+
     def show_under(self, above_hwnd):
+        self.shown = True
         if self.win32:
             self.win32.place_below(self.hwnd, above_hwnd, self.rect_now(), show=True)
         else:
@@ -438,8 +508,11 @@ class _Badge:
     def keep_under(self, above_hwnd):
         if self.win32:
             self.win32.place_below(self.hwnd, above_hwnd, self.rect_now())
+        elif self.top.geometry() != self._geo:
+            self.top.geometry(self._geo)     # X11 can drop a move made just after mapping
 
     def hide(self):
+        self.shown = False
         if self.win32:
             self.win32.hide(self.hwnd)
         else:
@@ -452,6 +525,9 @@ class _Badge:
 class Overlay:
     # the camera counts as working while new frames keep arriving
     FRAME_STALE_SECONDS = 2.0
+    # the badge shows why the screen is on for this long, then shrinks to
+    # just "Privacy screen on" so it covers less
+    HEADS_FULL_SECONDS = 8.0
 
     def __init__(self, cfg, camera=None):
         self.cfg = cfg
@@ -473,6 +549,8 @@ class Overlay:
         self._heads_text = "Privacy screen on"
         self._badge_photo = None
         self._badge_photo_at = 0.0
+        self._heads_full_until = 0.0
+        self._work_check_at = 0.0
         self.h24 = themes.uses_24h_clock()
         self.win32 = _Win32() if WIN else None
         self.capture_excluded = capture_exclusion_supported()
@@ -484,6 +562,7 @@ class Overlay:
         self.root.after(1000, self._check_layout)
         self.root.after(100, self._update_preview)
         self.root.after(1000, self._tick_clock)
+        self.root.after(100, self._watch_badges)
         self._frost_now = threading.Event()
         threading.Thread(target=self._frost_loop, name="frost", daemon=True).start()
 
@@ -578,10 +657,9 @@ class Overlay:
         if len(self._badges) != len(rects) or [b.rect for b in self._badges] != rects:
             for b in self._badges:
                 b.destroy()
-            self._badges = [_Badge(self.root, r, self.win32) for r in rects]
-            for b in self._badges:
-                b.set(self._heads_text)
+            self._badges = [_Badge(self.root, r, self.win32, self.cfg.heads_up_position) for r in rects]
         self._badges_shown = False
+        self._show_heads_text()
         self._sync_badges()
         log.info("overlay ready on %d monitor(s), design %s; hidden from capture: %s",
                  len(rects), theme.key, self.capture_excluded)
@@ -630,24 +708,65 @@ class Overlay:
         # badge would just repeat what RustDesk already shows
         return bool(self._visible and self.cfg.heads_up and (self.capture_excluded or not WIN))
 
-    def _sync_badges(self):
+    def _sync_badges(self, keep: bool = True):
+        """Show or hide each badge as wanted; keep=True also re-asserts the
+        z-order of the ones already up (under their privacy screen)."""
         want = self._badges_wanted()
         if want:
-            for s, b in zip(self._screens, self._badges):
-                (b.keep_under if self._badges_shown else b.show_under)(s.hwnd)
-        elif self._badges_shown:
-            for b in self._badges:
+            self._update_dodge()
+        for s, b in zip(self._screens, self._badges):
+            if want and not b.dodging:
+                if not b.shown:
+                    b.show_under(s.hwnd)
+                elif keep:
+                    b.keep_under(s.hwnd)
+            elif b.shown:
                 b.hide()
         self._badges_shown = want
 
-    def _set_heads_text(self, text: str):
-        self._heads_text = text
-        changed = False
+    def _pointer(self):
+        return self.win32.cursor_pos() if self.win32 else None
+
+    def _update_dodge(self):
+        p = self._pointer()
         for b in self._badges:
-            changed |= b.set(text, self._badge_photo)
-        if changed and self._badges_shown:
-            for s, b in zip(self._screens, self._badges):
+            b.dodging = b.near(p)
+
+    def _set_heads_text(self, text: str):
+        if text != self._heads_text:
+            self._heads_full_until = time.monotonic() + self.HEADS_FULL_SECONDS
+        self._heads_text = text
+        self._show_heads_text()
+
+    def _show_heads_text(self):
+        """Full text for a few seconds after it changes, then the short form."""
+        text = self._heads_text
+        if time.monotonic() >= self._heads_full_until:
+            text = text.split(" \u00b7 ")[0]
+        for s, b in zip(self._screens, self._badges):
+            if b.set(text, self._badge_photo) and b.shown:
                 b.keep_under(s.hwnd)
+
+    def _watch_badges(self):
+        """Ten times a second while the badges are up: step aside for the
+        pointer, shrink to the short text, follow the taskbar and the
+        position setting."""
+        try:
+            if self._badges_shown:
+                now = time.monotonic()
+                self._show_heads_text()
+                work = now >= self._work_check_at
+                if work:
+                    self._work_check_at = now + 1.0
+                for s, b in zip(self._screens, self._badges):
+                    area = self.win32.work_area(b.rect) if (work and self.win32) else None
+                    if b.place(self.cfg.heads_up_position, area) and b.shown:
+                        b.keep_under(s.hwnd)
+                self._sync_badges(keep=False)
+        except Exception:
+            log.exception("heads-up badge update failed")
+        finally:
+            self.root.after(100, self._watch_badges)
 
     def _apply_theme(self):
         if any(s.theme.key != self.cfg.overlay_theme for s in self._screens):
@@ -673,6 +792,9 @@ class Overlay:
                 self._refresh_camera()
             except Exception:
                 log.exception("preview update failed")
+        if visible:
+            self._heads_full_until = time.monotonic() + self.HEADS_FULL_SECONDS
+            self._show_heads_text()
         if not visible:
             self._sync_badges()              # badges go first when hiding...
         for s in self._screens:
