@@ -16,7 +16,7 @@ you keep full control.
 - **Six privacy screen designs**: Midnight, Clock, Do not disturb, Light, Frosted glass (a heavy live blur of the real desktop) and Blackout, picked on the web page
 - **No gap when you connect**: the screen goes up the moment a session starts and only comes down once the camera has had a clear look
 - **Schedule**: keep the privacy screen up during set hours, even before you connect
-- **Heads-up in your RustDesk view**: a small badge (with a camera thumbnail) tells you the privacy screen is on and why. It sits under the privacy screen, so only you see it
+- **Heads-up in your RustDesk view**: a small badge (with a camera thumbnail) tells you the privacy screen is on and why. It sits under the privacy screen, so only you see it. It waits in the bottom-right corner above the taskbar (you can pick another spot), away from title bars and window buttons, shrinks to "Privacy screen on" after 8 seconds, and steps aside whenever your pointer comes near
 - **Camera picker** with a picture from each camera, and **sensitivity / hold time** sliders on the page
 - **Lock PC** button and **change PIN** on the page
 - **Nothing is recorded.** Frames live in memory only and are never written to disk.
@@ -189,6 +189,7 @@ save to it directly. For other keys, edit the file and restart the BlurIt task.
 | `show_camera_preview` | `true` | small live camera preview on the privacy screen (only while the camera works) |
 | `overlay_theme` | `midnight` | privacy screen design: `midnight`, `clock`, `notice`, `light`, `frosted` or `blackout` |
 | `heads_up` | `true` | badge in your RustDesk view while the privacy screen is on |
+| `heads_up_position` | `bottom-right` | where the badge sits: `bottom-right`, `bottom-center`, `bottom-left` (all above the taskbar) or `top-center` |
 | `start_covered` | `true` | cover the screen from the start of a session until the camera looks clear |
 | `start_clear_seconds` | `3` | how long the camera must look clear at the start of a session |
 | `schedule_enabled` | `false` | use the schedule |
@@ -230,5 +231,5 @@ need testing on a real machine. See the checklist below.
 8. Turn the camera preview off on the web page: it disappears from the privacy screen. Pick another design: the screen changes right away.
 9. Disconnect RustDesk: about 30 s later Windows locks and the privacy screen comes down. Reconnect, sign in, and check the log on the page.
 10. Connect with nobody in front of the camera: the screen is up from the first second and comes down about 3 s after the camera starts.
-11. With the privacy screen on, look at your RustDesk window: a "Privacy screen on" badge shows at the top. Look at the PC's monitors: no badge.
+11. With the privacy screen on, look at your RustDesk window: a "Privacy screen on" badge shows in the bottom-right corner, above the taskbar. Move your pointer onto it: it gets out of the way. Look at the PC's monitors: no badge.
 12. Turn on the schedule for the current hour: the screen goes up without a session. Type the PIN at the PC: it comes down.

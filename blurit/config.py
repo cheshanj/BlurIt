@@ -24,6 +24,9 @@ OLD_DEFAULT_MESSAGES = (
     "This area is monitored by camera. Nothing is recorded.",
 )
 
+# where the RustDesk heads-up badge may sit (the first is the default)
+HEADS_UP_POSITIONS = ("bottom-right", "bottom-center", "bottom-left", "top-center")
+
 
 @dataclass
 class Config:
@@ -101,6 +104,10 @@ class Config:
     # small "privacy screen on" badge that only the RustDesk view shows (it
     # sits under the privacy screen, so people at the PC never see it)
     heads_up: bool = True
+    # where the badge sits: bottom-right (default), bottom-center, bottom-left
+    # or top-center. Bottom places stay above the taskbar, clear of the
+    # window buttons; the badge also steps aside when the pointer comes near.
+    heads_up_position: str = "bottom-right"
 
     # --- web control page ---------------------------------------------------
     web_enabled: bool = True
@@ -154,6 +161,8 @@ class Config:
         from .themes import THEMES, DEFAULT
         if self.overlay_theme not in THEMES:
             self.overlay_theme = DEFAULT
+        if self.heads_up_position not in HEADS_UP_POSITIONS:
+            self.heads_up_position = HEADS_UP_POSITIONS[0]
         from .schedule import clean_rules
         try:
             self.schedule = clean_rules(self.schedule)

@@ -85,6 +85,8 @@
   .toggles label:first-of-type { border-top:0; padding-top:0; }
   .toggles input { margin-top:3px; width:16px; height:16px; accent-color:var(--auto); }
   .toggles small { display:block; color:var(--mute); }
+  .toggles .subrow { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:0 0 12px 31px; }
+  .toggles .subrow select { min-width:0; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
   .btns .primary, .dialog .actions .primary { background:var(--auto); border-color:var(--auto); color:#fff; }
   textarea { width:100%; height:calc(100vh - 250px); min-height:320px; background:#080a0f; color:#c9d1d9; border:1px solid var(--line);
@@ -289,7 +291,14 @@
       <section class="tab" id="tab-settings">
         <h2>Settings</h2>
         <div class="card toggles">
-          <label><input type="checkbox" data-s="heads_up"><span>Show a heads-up in my RustDesk view<small>A small badge at the top of the screen tells you the privacy screen is on and why. It sits under the privacy screen, so only your RustDesk view shows it.</small></span></label>
+          <label><input type="checkbox" data-s="heads_up"><span>Show a heads-up in my RustDesk view<small>A small badge tells you the privacy screen is on and why. It sits under the privacy screen, so only your RustDesk view shows it, and it steps aside when your pointer comes near.</small></span></label>
+          <div class="subrow"><span>Badge position</span>
+            <select data-n="heads_up_position">
+              <option value="bottom-right">Bottom right, above the taskbar</option>
+              <option value="bottom-center">Bottom middle, above the taskbar</option>
+              <option value="bottom-left">Bottom left, above the taskbar</option>
+              <option value="top-center">Top middle</option>
+            </select></div>
           <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer on the privacy screen<small>Your pointer in RustDesk is not affected.</small></span></label>
           <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>After 30 seconds without a connection, then the privacy screen comes down.</small></span></label>
           <label><input type="checkbox" data-s="latch"><span>Keep the privacy screen on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
@@ -442,6 +451,7 @@ document.querySelectorAll("input[type=range]").forEach(el => {
   };
 });
 document.querySelector('[data-n="trigger"]').onchange = e => post("api/settings", {trigger: e.target.value});
+document.querySelector('[data-n="heads_up_position"]').onchange = e => post("api/settings", {heads_up_position: e.target.value});
 
 // ---- camera picker
 $("backend").onchange = e => post("api/settings", {camera_backend: e.target.value});
@@ -622,6 +632,9 @@ function render(s) {
   }
   renderDesigns(s);
   const st = s.settings || {};
+  const hp = document.querySelector('[data-n="heads_up_position"]');
+  if (st.heads_up_position && document.activeElement !== hp) hp.value = st.heads_up_position;
+  hp.disabled = st.heads_up === false;
   if (!rulesDirty && st.schedule) { const k = JSON.stringify(st.schedule); if (k !== JSON.stringify(rules)) { rules = JSON.parse(k); drawRules(); } }
   if (st.motion_min_area_fraction !== undefined && editing === null) {
     $("sens").value = sensLevel(st.motion_min_area_fraction);
