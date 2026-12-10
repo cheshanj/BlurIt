@@ -63,3 +63,20 @@ def test_uses_second_windows_backend_when_first_opens_without_frames(monkeypatch
 
     assert [cap.backend for cap in captures] == [cv2.CAP_DSHOW, cv2.CAP_MSMF]
     assert all(cap.released for cap in captures)
+
+
+def test_explicit_media_foundation_keeps_camera_defaults(monkeypatch):
+    frame = np.zeros((16, 16, 3), dtype=np.uint8)
+    cap = SimpleNamespace(isOpened=lambda: True, read=lambda: (True, frame))
+    opened = []
+
+    def capture(index, backend):
+        opened.append((index, backend))
+        return cap
+
+    monkeypatch.setattr(camera, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cv2, "VideoCapture", capture)
+    webcam = camera.Camera(Config(camera_backend="msmf"), None)
+    handle, picture = webcam._open_index(2)
+    assert opened == [(2, cv2.CAP_MSMF)]
+    assert handle is cap and picture is frame

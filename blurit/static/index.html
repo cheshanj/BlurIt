@@ -276,6 +276,9 @@
           </div>
           <div class="card">
             <h3>Camera</h3>
+            <label id="capture-mode" hidden>Windows capture mode
+              <select id="backend"><option value="auto">Automatic</option><option value="msmf">Media Foundation (camera defaults)</option><option value="dshow">DirectShow (camera defaults)</option></select>
+            </label>
             <div class="row" style="margin:0"><span id="curcam">Using camera 0</span><button id="scan">Find cameras</button></div>
             <div class="cams" id="cams"></div>
             <div class="hint" style="margin-top:12px">Pictures from the search stay in memory for 5 minutes and are never saved.</div>
@@ -441,6 +444,7 @@ document.querySelectorAll("input[type=range]").forEach(el => {
 document.querySelector('[data-n="trigger"]').onchange = e => post("api/settings", {trigger: e.target.value});
 
 // ---- camera picker
+$("backend").onchange = e => post("api/settings", {camera_backend: e.target.value});
 $("scan").onclick = () => post("api/cameras/scan");
 let camsKey = "";
 function renderCams(c, current) {
@@ -626,6 +630,8 @@ function render(s) {
     const tr = document.querySelector('[data-n="trigger"]'); if (document.activeElement !== tr) tr.value = st.trigger;
     showDetect();
   }
+  $("capture-mode").hidden = !s.windows_camera_modes;
+  if (document.activeElement !== $("backend")) $("backend").value = st.camera_backend || "auto";
   if (s.cameras) renderCams(s.cameras, st.camera_index);
   const w = [];
   if (!s.capture_excluded) w.push("This Windows version can't hide the overlay from RustDesk (needs Windows 10 2004 or newer).");

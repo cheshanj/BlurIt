@@ -101,3 +101,30 @@ def test_rollback_needs_previous(monkeypatch, tmp_path):
     (tmp_path / "BlurIt").mkdir(exist_ok=True)
     (tmp_path / "BlurIt" / "current.json").write_text(json.dumps({"path": "x", "previous": str(prev)}))
     assert u.status()["can_rollback"]
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_stage_beside_existing_folder(monkeypatch, tmp_path, valid):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    fake_github(monkeypatch, '__version__ = "99.0"')
+    versions = updater.versions_dir()
+    old = versions / ("f" * 12)
+    old.mkdir()
+    marker = old / "keep.txt"
+    marker.write_text("existing")
+    source = {"src/requirements.txt": (updater.CODE_DIR / "requirements.txt").read_bytes()}
+    if valid:
+        source["src/blurit/__main__.py"] = "pass"
+    monkeypatch.setattr(updater, "_http_bytes", lambda url: make_zip(source))
+    received = []
+    app = updater.Updater(Config(), received.append)
+    app._busy.acquire()
+    app._install()
+    assert marker.read_text() == "existing"
+    if valid:
+        target, = received
+        assert target != old and target.parent == versions
+        assert updater.build_info(target)["sha"] == "f" * 40
+    else:
+        assert app.state == "failed" and not received
+        assert list(versions.iterdir()) == [old]

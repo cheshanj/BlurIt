@@ -148,15 +148,19 @@ class Camera(threading.Thread):
     # ---- thread --------------------------------------------------------------
     def _open_index(self, index: int) -> tuple[cv2.VideoCapture, np.ndarray] | None:
         backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if sys.platform == "win32" else (cv2.CAP_ANY,)
+        native_format = sys.platform == "win32" and self.cfg.camera_backend in ("msmf", "dshow")
+        if native_format:
+            backends = (cv2.CAP_MSMF,) if self.cfg.camera_backend == "msmf" else (cv2.CAP_DSHOW,)
         for backend in backends:
             cap = cv2.VideoCapture(index, backend)
             usable = False
             try:
                 if not cap.isOpened():
                     continue
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
-                cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
+                if not native_format:
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.cfg.camera_width)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.cfg.camera_height)
+                    cap.set(cv2.CAP_PROP_FPS, self.cfg.camera_fps)
                 for _ in range(12):
                     if self._stop.is_set():
                         return None
@@ -207,7 +211,14 @@ class Camera(threading.Thread):
                         ok, frame = True, first_frame
                         first_frame = None
                     else:
-                        ok, frame = cap.read()
+                        try:
+                            ok, frame = cap.read()
+                        except cv2.error:
+                            self.error = "camera read failed"
+                            log.warning(self.error, exc_info=True)
+                            self._set_blocked(True)
+                            self._reopen.wait(1)
+                            break
                     if not ok or frame is None:
                         failures += 1
                         if failures > 30:

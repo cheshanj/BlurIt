@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -218,27 +219,28 @@ class Updater:
         return True
 
     def _install(self) -> None:
+        staged = None
         try:
             if not self.latest:
                 self.check()
             if not self.latest or not self.status()["available"]:
                 self._set("up to date")
                 return
-            sha = self.latest["sha"]
+            latest = self.latest.copy()
+            sha = latest["sha"]
             target = versions_dir() / sha[:12]
-            if not (target / "blurit" / "__main__.py").exists():
+            if build_info(target).get("sha") != sha or not (target / "blurit" / "__main__.py").is_file():
                 self._set("downloading", sha[:7])
                 data = _http_bytes(f"https://api.github.com/repos/{self.cfg.update_repo}/zipball/{sha}")
-                tmp = versions_dir() / (sha[:12] + ".tmp")
-                shutil.rmtree(tmp, ignore_errors=True)
-                safe_extract(data, tmp)
-                if not (tmp / "blurit" / "__main__.py").exists():
+                # The supervisor activates a directory by path after self-test.
+                # A private directory can stay in place even when Windows holds a handle.
+                staged = Path(tempfile.mkdtemp(prefix=sha[:12] + "-", dir=versions_dir()))
+                target = staged
+                safe_extract(data, target)
+                if not (target / "blurit" / "__main__.py").is_file():
                     raise ValueError("download doesn't contain BlurIt")
-                (tmp / "BUILD.json").write_text(json.dumps({**self.latest,
-                                                            "branch": self.cfg.update_branch}),
-                                                encoding="utf-8")
-                shutil.rmtree(target, ignore_errors=True)
-                tmp.rename(target)
+                (target / "BUILD.json").write_text(json.dumps({**latest, "branch": self.cfg.update_branch}),
+                                                   encoding="utf-8")
 
             new_req = (target / "requirements.txt").read_text(encoding="utf-8")
             try:
@@ -262,12 +264,15 @@ class Updater:
                 raise RuntimeError("self-test failed: " + (r.stderr or r.stdout)[-400:])
 
             self._set("handing over", sha[:7])
+            staged = None  # handoff may start a worker even if its acknowledgment times out
             self.begin_handoff(target)
             self.prune(keep={target, CODE_DIR})
         except Exception as e:
             log.exception("update failed")
             self._set("failed", str(e)[:400])
         finally:
+            if staged is not None:
+                shutil.rmtree(staged, ignore_errors=True)
             self._busy.release()
 
     def prune(self, keep: set[Path]) -> None:
