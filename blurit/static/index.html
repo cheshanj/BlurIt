@@ -83,15 +83,19 @@
   .row button, .btns button { padding:7px 14px; }
   .toggles label { display:flex; gap:12px; align-items:flex-start; padding:12px 0; border-top:1px solid var(--line); cursor:pointer; }
   .toggles label:first-of-type { border-top:0; padding-top:0; }
-  .toggles input { margin-top:3px; width:16px; height:16px; accent-color:var(--auto); }
+  .toggles label { justify-content:space-between; }
+  .toggles label > span { order:-1; }
+  .toggles input[type=checkbox] { appearance:none; flex:none; margin:2px 0 0; width:40px; height:23px; border-radius:99px; background:#2b3341;
+          position:relative; cursor:pointer; transition:background .15s; }
+  .toggles input[type=checkbox]::after { content:""; position:absolute; left:3px; top:3px; width:17px; height:17px; border-radius:50%;
+          background:#aab3c0; transition:transform .15s, background .15s; }
+  .toggles input[type=checkbox]:checked { background:var(--auto); }
+  .toggles input[type=checkbox]:checked::after { transform:translateX(17px); background:#fff; }
   .toggles small { display:block; color:var(--mute); }
-  .toggles .subrow { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:0 0 12px 31px; }
+  .toggles .subrow { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:0 0 12px; color:var(--mute); }
   .toggles .subrow select { min-width:0; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
   .btns .primary, .dialog .actions .primary { background:var(--auto); border-color:var(--auto); color:#fff; }
-  textarea { width:100%; height:calc(100vh - 250px); min-height:320px; background:#080a0f; color:#c9d1d9; border:1px solid var(--line);
-             border-radius:10px; font:12px/1.45 Consolas, "Cascadia Mono", monospace; padding:12px; resize:vertical; white-space:pre; }
-  textarea:focus { outline:none; border-color:#3a4352; }
   .designs { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:14px; }
   .design { text-align:left; padding:10px; border-radius:12px; display:flex; flex-direction:column; gap:7px; background:var(--card2); }
   .design.sel { border-color:var(--auto); box-shadow:0 0 0 1px var(--auto), 0 8px 24px rgba(99,102,241,.18); }
@@ -130,7 +134,10 @@
   .field .lab { display:flex; justify-content:space-between; gap:10px; }
   .field output { color:#c7d2fe; font-variant-numeric:tabular-nums; }
   .field small { color:var(--mute); }
-  input[type=range] { width:100%; accent-color:var(--auto); }
+  input[type=range] { appearance:none; width:100%; height:6px; margin:9px 0; border-radius:99px; cursor:pointer;
+          background:linear-gradient(90deg, var(--auto) var(--p,50%), #2b3341 var(--p,50%)); }
+  input[type=range]::-webkit-slider-thumb { appearance:none; width:18px; height:18px; border-radius:50%; background:#fff; border:4px solid var(--auto); }
+  input[type=range]::-moz-range-thumb { width:10px; height:10px; border-radius:50%; background:#fff; border:4px solid var(--auto); }
   .cams { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:12px; margin-top:14px; }
   .camtile { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:8px; display:grid; gap:6px; font-size:13px; }
   .camtile.cur { border-color:var(--auto); }
@@ -143,6 +150,66 @@
            background:#2a1f12; color:#ffd58a; border:1px solid #6b4e1f; border-radius:10px; padding:10px 16px; z-index:20;
            transition:opacity .2s, transform .2s; max-width:min(560px, 90vw); }
   .toast.show { opacity:1; transform:translateX(-50%); }
+
+  .toast.ok { background:#10241a; color:#8ee6ae; border-color:#1f5a38; }
+  :focus-visible { outline:2px solid #a5b4fc; outline-offset:2px; }
+  .skip { position:absolute; left:-999px; top:8px; z-index:30; background:var(--auto); color:#fff; padding:8px 14px; border-radius:9px; }
+  .skip:focus { left:8px; }
+  .notice { display:flex; gap:14px; align-items:center; justify-content:space-between; margin:0 0 18px; padding:12px 16px; border-radius:12px;
+            background:#2a1f12; border:1px solid #6b4e1f; color:#ffd58a; }
+  .notice[hidden] { display:none; }
+  .notice button { flex:none; padding:6px 14px; }
+
+  /* ---- overview tiles */
+  .tiles { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; display:grid; gap:3px; min-width:0; align-content:start; }
+  .tile .k { color:var(--mute); font-size:13px; display:flex; align-items:center; gap:8px; }
+  .tile .k::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:#4b5563; }
+  .tile.good .k::before { background:var(--off); } .tile.bad .k::before { background:var(--warn); } .tile.hot .k::before { background:var(--on); }
+  .tile b { font-size:16px; font-weight:600; }
+  .tile small { color:var(--mute); font-size:12.5px; overflow-wrap:anywhere; }
+  .cam .msg { text-align:center; padding:20px; align-content:center; gap:12px; }
+  .cam .msg button { padding:7px 14px; }
+  .cam.none { aspect-ratio:auto; min-height:170px; }
+  .stack { display:grid; gap:18px; align-content:start; }
+  .kv { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+
+  /* ---- motion meter */
+  .meter { position:relative; height:10px; border-radius:99px; background:#0a0d13; border:1px solid var(--line); margin:4px 0 2px; }
+  .meter i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:99px; background:var(--off); transition:width .25s; }
+  .meter i.over { background:var(--on); }
+  .meter u { position:absolute; top:-4px; bottom:-4px; width:2px; background:#fff; }
+
+  /* ---- week view */
+  .week { display:grid; grid-template-columns:38px 1fr; gap:6px 10px; align-items:center; font-size:12.5px; color:var(--mute); }
+  .week .bar { position:relative; height:16px; border-radius:5px; background:#0f131b; overflow:hidden; }
+  .week .bar i { position:absolute; top:0; bottom:0; background:var(--auto); border-radius:3px; }
+  .week .bar u { position:absolute; top:0; bottom:0; width:1px; background:var(--line); }
+  .week .hours { display:flex; justify-content:space-between; font-size:11.5px; }
+  .dirty { color:var(--warn); font-size:13px; align-self:center; }
+  .dirty[hidden] { display:none; }
+
+  /* ---- backup */
+  .blist { display:grid; }
+  .blist > div { display:flex; align-items:center; gap:10px; padding:11px 0; border-top:1px solid var(--line); }
+  .blist > div:first-child { border-top:0; }
+  .blist span { flex:1; min-width:0; } .blist small { display:block; color:var(--mute); }
+  .blist button { padding:6px 12px; }
+  .changes { max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:8px; margin:12px 0; background:var(--bg); }
+  .changes div { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:10px; padding:8px 12px; font-size:13.5px; border-top:1px solid var(--line); }
+  .changes div:first-child { border-top:0; }
+  .changes s { color:var(--mute); } .changes span:last-child { overflow-wrap:anywhere; }
+  .check { display:flex; gap:9px; align-items:flex-start; padding:5px 0; font-size:14px; cursor:pointer; }
+  .check input { margin-top:3px; width:16px; height:16px; accent-color:var(--auto); flex:none; }
+
+  /* ---- log */
+  .logbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .logbar input { flex:1; min-width:160px; }
+  .logbar button { padding:7px 14px; }
+  #log { height:calc(100vh - 230px); min-height:320px; overflow:auto; background:#080a0f; color:#c9d1d9; border:1px solid var(--line); border-radius:10px;
+         font:12px/1.5 Consolas, "Cascadia Mono", monospace; padding:12px; }
+  #log div { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #log .w { color:var(--warn); } #log .e { color:#ff8a8a; }
 
   /* ---- dialog */
   .modal { position:fixed; inset:0; background:rgba(1,4,9,.72); display:none; place-items:center; z-index:10; padding:20px; }
@@ -168,22 +235,33 @@
     .seg { grid-template-columns:repeat(3, minmax(0,1fr)); width:100%; }
     nav a { white-space:nowrap; }
     .side-foot { display:none; }
-    .top { position:static; padding:14px 16px; }
+    .top { top:0; padding:10px 14px; gap:10px; }     /* the switch stays in reach while scrolling */
+    .top .state { width:100%; flex-wrap:nowrap; }
+    .topright { width:100%; }
+    .topright .seg { flex:1; width:auto; }
+    .tiles { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+    .days { width:100%; } .days button { flex:1; width:auto; padding:9px 0; }
+    .rule .rm { margin-left:0; }
+    .dialog { max-height:calc(100vh - 40px); overflow:auto; }
     .page { padding:16px; }
-    .grid2 { grid-template-columns:1fr; }
+    .grid2 { grid-template-columns:minmax(0,1fr); }
   }
+  @media (max-width: 420px) { .lockbtn { font-size:0; gap:0; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
+<a class="skip" href="#main" id="skip">Skip to content</a>
 <div class="app">
   <aside class="side">
     <div class="brand"><img src="logo.svg" alt=""><div><b>BlurIt</b><small id="ver">privacy screen</small></div></div>
-    <nav>
+    <nav aria-label="Sections">
       <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</a>
       <a href="#design" data-tab="design"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Privacy screen</a>
       <a href="#schedule" data-tab="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</a>
       <a href="#detection" data-tab="detection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>Camera &amp; detection</a>
       <a href="#settings" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</a>
+      <a href="#backup" data-tab="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 8v4l3 2"/></svg>Backup</a>
       <a href="#software" data-tab="software"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Updates<span class="dot" id="updot"></span></a>
       <a href="#log" data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Log</a>
     </nav>
@@ -201,26 +279,36 @@
       </div>
     </header>
 
-    <div class="page">
+    <main class="page" id="main" tabindex="-1">
+      <div class="notice" id="notice" role="alert" hidden><span id="noticetext"></span><button id="noticeok">Got it</button></div>
       <section class="tab" id="tab-overview">
+        <div class="tiles">
+          <div class="tile" id="t-session"><span class="k">RustDesk</span><b></b><small></small></div>
+          <div class="tile" id="t-camera"><span class="k">Camera</span><b></b><small></small></div>
+          <div class="tile" id="t-input"><span class="k">Keyboard and mouse at the PC</span><b></b><small></small></div>
+          <div class="tile" id="t-schedule"><span class="k">Schedule</span><b></b><small></small></div>
+        </div>
         <div class="grid2">
           <div class="card">
-            <div class="cam"><img id="cam" alt=""><div class="msg" id="cammsg">Starting camera…</div></div>
-            <div class="row"><span>Camera view</span><button id="camtoggle">Stop camera view</button></div>
+            <div class="cam" id="camslot-overview"><img id="cam" alt="Live camera view"><div class="msg" id="cammsg">Starting camera…</div></div>
+            <div class="row"><span>Live view, never recorded</span><button id="camtoggle">Stop camera view</button></div>
           </div>
-          <div class="card">
-            <h3>Status</h3>
-            <dl>
-              <dt>Screen</dt><dd id="screen">–</dd>
-              <dt>Why</dt><dd id="reason">–</dd>
-              <dt>RustDesk</dt><dd id="session">–</dd>
-              <dt>Camera</dt><dd id="presence">–</dd>
-              <dt>Local input</dt><dd id="input">–</dd>
-              <dt>Unlock PIN</dt><dd><span id="pin" class="pin">••••••</span><button class="linkbtn" id="pinbtn">Show</button><button class="linkbtn" id="pinchange">Change</button></dd>
-            </dl>
-            <div class="warn" id="warn" style="margin-top:14px"></div>
-            <div class="hint" style="margin-top:14px">Auto turns the privacy screen on while you're connected with RustDesk and the camera sees someone.
-              Hotkey from RustDesk: <b id="hotkey"></b>. At the PC: your PIN + Enter unlocks.</div>
+          <div class="stack">
+            <div class="card">
+              <h3>Unlock PIN</h3>
+              <div class="kv"><span id="pin" class="pin">••••••</span><span><button class="linkbtn" id="pinbtn">Show</button><button class="linkbtn" id="pinchange">Change</button></span></div>
+              <div class="hint" style="margin-top:10px">Type it on the PC's own keyboard, then Enter, to take the privacy screen down.</div>
+            </div>
+            <div class="card">
+              <h3>What the switch does</h3>
+              <dl>
+                <dt>Auto</dt><dd>Covers the screens when you're connected and the camera sees someone.</dd>
+                <dt>On</dt><dd>Covers them now and keeps them covered.</dd>
+                <dt>Off</dt><dd>Leaves them visible.</dd>
+              </dl>
+              <div class="hint" style="margin-top:12px">From RustDesk, <b id="hotkey"></b> switches between On and Off.</div>
+              <div class="warn" id="warn" style="margin-top:12px"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -232,6 +320,12 @@
           <h3>Design</h3>
           <div class="designs" id="designs"></div>
           <div class="hint" style="margin-top:14px">Switching designs happens right away, even while the privacy screen is up, with no gap.</div>
+        </div>
+        <div class="card">
+          <h3>Message</h3>
+          <div class="field"><label for="message">Shown under the title. Blackout doesn't show it.</label>
+            <input type="text" id="message" maxlength="200"></div>
+          <div class="btns" style="margin-top:0"><button id="savemsg" class="primary" disabled>Save message</button></div>
         </div>
         <div class="card toggles">
           <label><input type="checkbox" data-s="show_camera_preview"><span>Show camera preview on the privacy screen<small>People at the PC see themselves, so they know they're on camera. It only appears while the camera is giving a picture.</small></span></label>
@@ -248,9 +342,10 @@
         <div class="card">
           <h3>Hours</h3>
           <div id="rules"></div>
-          <div class="btns"><button id="addrule">Add hours</button><button id="saverules" class="primary" disabled>Save schedule</button></div>
+          <div class="btns"><button id="addrule">Add hours</button><button id="saverules" class="primary" disabled>Save schedule</button><button id="undorules" hidden>Undo changes</button><span class="dirty" id="rulesdirty" hidden>Not saved yet</span></div>
           <div class="hint" style="margin-top:12px">An end before the start runs overnight, for example 10:00 PM to 6:00 AM. The same start and end covers the whole day.</div>
         </div>
+        <div class="card"><h3>Your week</h3><div class="week" id="week"></div></div>
         <div class="card toggles">
           <h3>When you connect</h3>
           <label><input type="checkbox" data-s="start_covered"><span>Cover the screen the moment I connect<small>It goes up straight away while the camera starts, and comes down once the camera has had a clear look for 3 seconds. No gap.</small></span></label>
@@ -262,23 +357,25 @@
         <div class="grid2">
           <div class="card">
             <h3>Detection</h3>
-            <div class="field"><div class="lab"><span>Turn the screen on for</span></div>
-              <select data-n="trigger">
+            <div class="field"><label for="trigger">Turn the screen on for</label>
+              <select data-n="trigger" id="trigger">
                 <option value="person_or_motion">A person, or motion that keeps going</option>
                 <option value="person">A person only</option>
                 <option value="motion">Any motion</option>
               </select></div>
             <div class="field"><div class="lab"><span>Motion sensitivity</span><output id="o-sens"></output></div>
-              <input type="range" id="sens" min="1" max="10" step="1">
-              <small>Higher reacts to smaller movements. The camera view shows how much of the picture is moving.</small></div>
+              <input type="range" id="sens" min="1" max="10" step="1" aria-label="Motion sensitivity">
+              <div class="meter" aria-hidden="true"><i id="mfill"></i><u id="mline"></u></div>
+              <small id="mtext"></small></div>
             <div class="field"><div class="lab"><span>Motion must last</span><output id="o-sustain"></output></div>
-              <input type="range" data-n="motion_sustain_seconds" min="0" max="10" step="0.5"></div>
+              <input type="range" aria-label="Motion must last" data-n="motion_sustain_seconds" min="0" max="10" step="0.5"></div>
             <div class="field"><div class="lab"><span>Keep the screen on after the last detection</span><output id="o-hold"></output></div>
-              <input type="range" data-n="hold_seconds" min="3" max="120" step="1"></div>
+              <input type="range" aria-label="Keep the screen on after the last detection" data-n="hold_seconds" min="3" max="120" step="1"></div>
           </div>
           <div class="card">
             <h3>Camera</h3>
-            <label id="capture-mode" hidden>Windows capture mode
+            <div class="cam" id="camslot-detection" style="margin-bottom:14px"></div>
+            <label id="capture-mode" class="field" hidden>Windows capture mode
               <select id="backend"><option value="auto">Automatic</option><option value="msmf">Media Foundation (camera defaults)</option><option value="dshow">DirectShow (camera defaults)</option></select>
             </label>
             <div class="row" style="margin:0"><span id="curcam">Using camera 0</span><button id="scan">Find cameras</button></div>
@@ -291,17 +388,63 @@
       <section class="tab" id="tab-settings">
         <h2>Settings</h2>
         <div class="card toggles">
-          <label><input type="checkbox" data-s="heads_up"><span>Show a heads-up in my RustDesk view<small>A small badge tells you the privacy screen is on and why. It sits under the privacy screen, so only your RustDesk view shows it, and it steps aside when your pointer comes near.</small></span></label>
-          <div class="subrow"><span>Badge position</span>
-            <select data-n="heads_up_position">
+          <h3>Your RustDesk view</h3>
+          <label><input type="checkbox" data-s="heads_up"><span>Show a heads-up in my RustDesk view<small>A small badge tells you the privacy screen is on and why. People at the PC can't see it, and it steps aside when your pointer comes near.</small></span></label>
+          <div class="subrow"><span id="l-badge">Badge position</span>
+            <select data-n="heads_up_position" aria-labelledby="l-badge">
               <option value="bottom-right">Bottom right, above the taskbar</option>
               <option value="bottom-center">Bottom middle, above the taskbar</option>
               <option value="bottom-left">Bottom left, above the taskbar</option>
               <option value="top-center">Top middle</option>
             </select></div>
-          <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer on the privacy screen<small>Your pointer in RustDesk is not affected.</small></span></label>
-          <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>After 30 seconds without a connection, then the privacy screen comes down.</small></span></label>
-          <label><input type="checkbox" data-s="latch"><span>Keep the privacy screen on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
+        </div>
+        <div class="card toggles">
+          <h3>While the privacy screen is on</h3>
+          <label><input type="checkbox" data-s="hide_cursor"><span>Hide the mouse pointer at the PC<small>Your pointer in RustDesk is not affected.</small></span></label>
+          <label><input type="checkbox" data-s="latch"><span>Keep it on once triggered<small>Stays on until you switch it off, even after the person leaves.</small></span></label>
+          <label><input type="checkbox" data-s="fail_closed"><span>Turn it on if the camera is covered or unplugged<small>While you're connected, a camera that can't see counts as someone being there.</small></span></label>
+          <div class="subrow" style="border-top:1px solid var(--line);padding-top:12px"><span id="l-block">Give the keyboard and mouse back after</span>
+            <select data-n="max_block_minutes" data-num="1" aria-labelledby="l-block">
+              <option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option>
+              <option value="480">8 hours</option><option value="720">12 hours</option><option value="0">Never</option>
+            </select></div>
+        </div>
+        <div class="card toggles">
+          <h3>When you disconnect</h3>
+          <label><input type="checkbox" data-s="lock_on_session_end"><span>Lock Windows when RustDesk disconnects<small>The privacy screen comes down once Windows is locked.</small></span></label>
+          <div class="subrow"><span id="l-grace">Wait this long, in case you reconnect</span>
+            <select data-n="session_end_grace_seconds" data-num="1" aria-labelledby="l-grace">
+              <option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option>
+              <option value="120">2 minutes</option><option value="300">5 minutes</option>
+            </select></div>
+        </div>
+      </section>
+
+      <section class="tab" id="tab-backup">
+        <h2>Backup</h2>
+        <p class="lead">Move your settings to another PC, or go back to how they were.</p>
+        <div class="grid2" style="grid-template-columns:repeat(auto-fit, minmax(min(320px,100%),1fr))">
+          <div class="card">
+            <h3>Save to a file</h3>
+            <div>Download your settings, schedule and design, then open the file in BlurIt on another PC.</div>
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="exppin"><span>Include the unlock PIN<br><span class="hint">Anyone who opens the file can read it.</span></span></label>
+            <div class="btns"><button class="primary" id="export">Download settings</button></div>
+          </div>
+          <div class="card">
+            <h3>Load from a file</h3>
+            <div>You see what would change before anything does. A copied <span class="pin" style="letter-spacing:0">config.json</span> works too.</div>
+            <div class="btns"><button id="import">Choose a file</button></div>
+            <input type="file" id="importfile" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div class="card">
+          <div class="kv"><h3 style="margin:0">Copies on this PC</h3><button id="backupnow" style="padding:7px 14px">Back up now</button></div>
+          <div class="hint" style="margin:8px 0">BlurIt also makes one before the first change of the day, before updates, and before a restore or reset.</div>
+          <div class="blist" id="blist"></div>
+        </div>
+        <div class="card kv" style="flex-wrap:wrap">
+          <div>Start over with default settings<div class="hint">Your PIN and camera choice stay. A copy is saved first.</div></div>
+          <button id="reset" style="padding:7px 14px">Reset settings</button>
         </div>
       </section>
 
@@ -326,9 +469,13 @@
       <section class="tab" id="tab-log">
         <div class="row" style="margin:0"><h2 style="margin:0;font-size:22px;font-weight:600;color:var(--fg)">Log</h2>
           <button id="logcopy">Copy log</button></div>
-        <textarea id="log" readonly spellcheck="false"></textarea>
+        <div class="logbar">
+          <input type="text" id="logfind" placeholder="Search the log" aria-label="Search the log">
+          <select id="loglevel" aria-label="Which lines to show"><option value="">Everything</option><option value="w">Warnings and errors</option></select>
+        </div>
+        <div id="log" tabindex="0" aria-label="Log"></div>
       </section>
-    </div>
+    </main>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -344,51 +491,83 @@ const $ = id => document.getElementById(id);
 if (location.search.includes("token=")) history.replaceState(null, "", location.pathname);
 
 async function post(path, body) {
-  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})});
+  let r;
+  try { r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})}); }
+  catch (e) { r = {ok: false, status: 0, json: async () => ({error: "Can't reach BlurIt. Nothing was changed."})}; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = j.error || ("request failed: " + r.status);
     if (updateWatch) { updateWatch = null; openDialog("Couldn't start", "<p>" + esc(msg) + "</p>", [{text: "Close", primary: true, onClick: closeDialog}]); }
     else alertLine(msg);
+    if (lastStatus) render(lastStatus);       // put the switch back where it really is
   }
   else render(j);
+  return r.ok;
 }
+const save = async body => { if (await post("api/settings", body)) alertLine("Saved", true); };
 let toastTimer = null;
-function alertLine(t) {
-  $("toast").textContent = t; $("toast").classList.add("show");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 6000);
+function alertLine(t, ok) {
+  $("toast").textContent = t[0].toUpperCase() + t.slice(1); $("toast").classList.toggle("ok", !!ok); $("toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), ok ? 1500 : 6000);
 }
 
 // ---- sections (sidebar)
-const TABS = ["overview", "design", "schedule", "detection", "settings", "software", "log"];
+const TABS = ["overview", "design", "schedule", "detection", "settings", "backup", "software", "log"];
 let currentTab = null;
 function showTab() {
   const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
   if (t === currentTab) return;
   currentTab = t;
   TABS.forEach(k => $("tab-" + k).classList.toggle("show", k === t));
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("sel", a.dataset.tab === t));
-  if (t === "overview" && watching) nextFrame(0);   // camera frames only while the camera is on screen
-  if (t === "log") { const ta = $("log"); ta.scrollTop = ta.scrollHeight; }
+  document.querySelectorAll("nav a").forEach(a => {
+    const on = a.dataset.tab === t;
+    a.classList.toggle("sel", on);
+    if (on) { a.setAttribute("aria-current", "page"); a.scrollIntoView({block: "nearest", inline: "nearest"}); } else a.removeAttribute("aria-current");
+  });
+  window.scrollTo(0, 0);
+  const slot = $("camslot-" + t);                   // one camera view, shown on whichever page needs it
+  if (slot) { slot.append(cam, $("cammsg")); camNone(false); nextFrame(0); }   // frames only while it is on screen
+  if (t === "log") pollLog();
+  if (t === "backup") loadBackups();
 }
 window.addEventListener("hashchange", showTab);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) nextFrame(0); });
+$("skip").onclick = e => { e.preventDefault(); $("main").focus(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { nextFrame(0); poll(); if (currentTab === "log") pollLog(); } });
 
 // ---- camera: pull one frame at a time (recovers by itself, no stuck connections)
 let watching = true, camTimer = null;
 const cam = $("cam");
+const camOnScreen = () => currentTab === "overview" || currentTab === "detection";
 function nextFrame(delay) {
   clearTimeout(camTimer);
-  if (!watching || currentTab !== "overview" || document.hidden) return;
+  if (!watching || !camOnScreen() || document.hidden) return;
   camTimer = setTimeout(() => { cam.src = "snapshot.jpg?t=" + Date.now(); }, delay);
 }
-cam.onload = () => { cam.classList.remove("err"); $("cammsg").style.display = "none"; nextFrame(100); };
-cam.onerror = () => { cam.classList.add("err"); $("cammsg").textContent = "Starting camera…"; $("cammsg").style.display = "grid"; nextFrame(1000); };
+function camNone(none) { document.querySelectorAll(".cam").forEach(c => c.classList.toggle("none", none)); }
+function camMessage(text, button, onClick) {
+  const m = $("cammsg"); m.style.display = "grid";
+  if (m.dataset.t === text) return;
+  m.dataset.t = text; m.textContent = "";
+  m.append(Object.assign(document.createElement("div"), {textContent: text}));
+  if (button) m.append(Object.assign(document.createElement("button"), {textContent: button, onclick: onClick}));
+}
+cam.onload = () => { cam.classList.remove("err"); camNone(false); $("cammsg").style.display = "none"; $("cammsg").dataset.t = ""; nextFrame(100); };
+cam.onerror = () => {
+  cam.classList.add("err");
+  const err = lastStatus && !lastStatus.camera_running && lastStatus.camera_error;
+  if (err) {
+    camNone(true);
+    if (currentTab === "detection") camMessage("No picture from this camera. Try Find cameras below.");
+    else camMessage("No camera picture. You can still use On and Off, or a schedule.", "Find cameras",
+                    () => { location.hash = "detection"; post("api/cameras/scan"); });
+  } else camMessage("Starting camera…");
+  nextFrame(err ? 4000 : 1000);          // a PC without a camera isn't asked every second
+};
 $("camtoggle").onclick = () => {
   watching = !watching;
   $("camtoggle").textContent = watching ? "Stop camera view" : "Watch camera";
-  if (watching) { $("cammsg").textContent = "Starting camera…"; nextFrame(0); }
-  else { clearTimeout(camTimer); cam.removeAttribute("src"); $("cammsg").textContent = "Camera view stopped"; $("cammsg").style.display = "grid"; }
+  if (watching) { camMessage("Starting camera…"); nextFrame(0); }
+  else { clearTimeout(camTimer); cam.removeAttribute("src"); camNone(false); camMessage("Camera view stopped"); }
 };
 
 // ---- unlock PIN (fetched only when you ask, hidden again after 30 s)
@@ -405,7 +584,7 @@ function hidePin() { $("pin").textContent = "••••••"; $("pinbtn").te
 
 // ---- controls
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => post("api/mode", {mode: b.dataset.m}));
-document.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => post("api/settings", {[cb.dataset.s]: cb.checked}));
+document.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => save({[cb.dataset.s]: cb.checked}));
 $("ucheck").onclick = () => post("api/update/check");
 
 // ---- lock now and PIN change
@@ -435,7 +614,9 @@ async function savePin(body) {
 const SENS = lvl => 0.08 * Math.pow(0.62, lvl - 1);           // level 1..10 -> share of the picture
 const sensLevel = f => Math.min(10, Math.max(1, Math.round(1 + Math.log(f / 0.08) / Math.log(0.62))));
 const fmtS = v => (v < 10 ? (+v).toFixed(1).replace(/\.0$/, "") : Math.round(v)) + " s";
-function showDetect(set) {
+function showDetect() {
+  document.querySelectorAll("input[type=range]").forEach(el =>
+    el.style.setProperty("--p", (el.value - el.min) / (el.max - el.min) * 100 + "%"));
   const lvl = +$("sens").value;
   $("o-sens").textContent = lvl + " · motion over " + (SENS(lvl) * 100).toFixed(SENS(lvl) < 0.01 ? 2 : 1) + "% of the picture";
   $("o-sustain").textContent = fmtS(document.querySelector('[data-n="motion_sustain_seconds"]').value);
@@ -446,15 +627,41 @@ document.querySelectorAll("input[type=range]").forEach(el => {
   el.oninput = () => { editing = el; showDetect(); };
   el.onchange = () => {
     editing = null;
-    if (el.id === "sens") post("api/settings", {motion_min_area_fraction: +SENS(+el.value).toFixed(5)});
-    else post("api/settings", {[el.dataset.n]: +el.value});
+    if (el.id === "sens") save({motion_min_area_fraction: +SENS(+el.value).toFixed(5)});
+    else save({[el.dataset.n]: +el.value});
   };
 });
-document.querySelector('[data-n="trigger"]').onchange = e => post("api/settings", {trigger: e.target.value});
-document.querySelector('[data-n="heads_up_position"]').onchange = e => post("api/settings", {heads_up_position: e.target.value});
+document.querySelectorAll("select[data-n]").forEach(el =>
+  el.onchange = () => save({[el.dataset.n]: el.dataset.num ? +el.value : el.value}));
+function renderSelect(el, v) {
+  if (v === undefined || document.activeElement === el) return;
+  if (el.dataset.num) {
+    v = String(v);
+    if (![...el.options].some(o => o.value === v))      // a value set by hand in the file
+      el.add(new Option(el.dataset.n.endsWith("minutes") ? v + " minutes" : v + " seconds", v));
+  }
+  el.value = v;
+}
+const meterPos = f => Math.min(100, Math.sqrt(f / 0.12) * 100);
+function renderMeter(m) {
+  const limit = SENS(+$("sens").value), on = m !== null && m !== undefined;
+  $("mline").style.left = meterPos(limit) + "%";
+  $("mfill").style.width = (on ? meterPos(m) : 0) + "%";
+  $("mfill").classList.toggle("over", on && m >= limit);
+  $("mtext").textContent = !on ? "The bar shows live movement while the camera is on."
+    : m >= limit ? "Moving enough to count right now." : "Movement right now. It counts when it passes the white line.";
+}
+
+// ---- message on the privacy screen
+let msgDirty = false;
+$("message").oninput = () => { msgDirty = true; $("savemsg").disabled = false; };
+$("message").onkeydown = e => { if (e.key === "Enter" && msgDirty) $("savemsg").click(); };
+$("savemsg").onclick = async () => {
+  if (await post("api/settings", {overlay_message: $("message").value})) { msgDirty = false; $("savemsg").disabled = true; alertLine("Saved", true); }
+};
 
 // ---- camera picker
-$("backend").onchange = e => post("api/settings", {camera_backend: e.target.value});
+$("backend").onchange = e => save({camera_backend: e.target.value});
 $("scan").onclick = () => post("api/cameras/scan");
 let camsKey = "";
 function renderCams(c, current) {
@@ -472,7 +679,7 @@ function renderCams(c, current) {
       <img src="api/cameras/${f.index}.jpg?t=${t}" alt="">
       <b>Camera ${f.index}</b><span>${f.width}×${f.height}${f.blank ? ' · <span class="bad">blank picture</span>' : ""}</span>
       ${f.index === current ? "<span>In use</span>" : `<button data-cam="${f.index}">Use this camera</button>`}</div>`).join("");
-  $("cams").querySelectorAll("[data-cam]").forEach(b => b.onclick = () => post("api/settings", {camera_index: +b.dataset.cam}));
+  $("cams").querySelectorAll("[data-cam]").forEach(b => b.onclick = () => save({camera_index: +b.dataset.cam}));
 }
 
 // ---- schedule editor
@@ -480,8 +687,8 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 let rules = null, rulesDirty = false;
 function ruleRow(r, i) {
   return `<div class="rule" data-i="${i}">
-    <div class="days">${DAYS.map((d, k) => `<button data-d="${k}" class="${r.days.includes(k) ? "on" : ""}">${d}</button>`).join("")}</div>
-    <input type="time" data-f="start" value="${esc(r.start)}"><span class="to">to</span><input type="time" data-f="end" value="${esc(r.end)}">
+    <div class="days">${DAYS.map((d, k) => `<button data-d="${k}" class="${r.days.includes(k) ? "on" : ""}" aria-pressed="${r.days.includes(k)}">${d}</button>`).join("")}</div>
+    <input type="time" aria-label="Start" data-f="start" value="${esc(r.start)}"><span class="to">to</span><input type="time" aria-label="End" data-f="end" value="${esc(r.end)}">
     <button class="rm" title="Remove">Remove</button></div>`;
 }
 function drawRules() {
@@ -490,23 +697,43 @@ function drawRules() {
     const r = rules[+row.dataset.i];
     row.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
       const d = +b.dataset.d; r.days = r.days.includes(d) ? r.days.filter(x => x !== d) : [...r.days, d].sort();
-      b.classList.toggle("on"); markRules();
+      b.setAttribute("aria-pressed", b.classList.toggle("on")); markRules();
     });
     row.querySelectorAll("input[type=time]").forEach(inp => inp.onchange = () => { r[inp.dataset.f] = inp.value; markRules(); });
     row.querySelector(".rm").onclick = () => { rules.splice(+row.dataset.i, 1); drawRules(); markRules(); };
   });
 }
-function markRules() { rulesDirty = true; $("saverules").disabled = false; }
+function markRules(dirty = true) {
+  rulesDirty = dirty; $("saverules").disabled = !dirty;
+  $("undorules").hidden = $("rulesdirty").hidden = !dirty;
+  drawWeek();
+}
+$("undorules").onclick = () => { rules = JSON.parse(JSON.stringify(lastStatus.settings.schedule)); drawRules(); markRules(false); };
+function drawWeek() {
+  const bars = DAYS.map(() => []);
+  const mins = t => { const [h, m] = (t || "0:0").split(":"); return +h * 60 + +m; };
+  for (const r of rules) for (const d of r.days) {
+    if (!r.start || !r.end) continue;
+    const a = mins(r.start), b = mins(r.end);
+    if (b > a) bars[d].push([a, b]);
+    else { bars[d].push([a, 1440]); bars[(d + 1) % 7].push([0, b]); }     // overnight
+  }
+  const grid = [6, 12, 18].map(h => `<u style="left:${h / 24 * 100}%"></u>`).join("");
+  $("week").innerHTML = DAYS.map((d, i) => `<span>${d}</span><div class="bar">${grid}${bars[i].map(([a, b]) =>
+      `<i style="left:${a / 14.4}%;width:${(b - a) / 14.4}%"></i>`).join("")}</div>`).join("")
+    + '<span></span><div class="hours"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>';
+}
 $("addrule").onclick = () => { rules.push({days: [0, 1, 2, 3, 4], start: "08:00", end: "18:00"}); drawRules(); markRules(); };
 $("saverules").onclick = async () => {
   if (rules.some(r => !r.days.length || !r.start || !r.end)) { alertLine("Each row needs at least one day and both times."); return; }
-  rulesDirty = false; $("saverules").disabled = true;
-  await post("api/settings", {schedule: rules});
+  if (await post("api/settings", {schedule: rules})) { markRules(false); alertLine("Saved", true); }
 };
 // ---- in-page dialog (no browser pop-ups)
 let lastStatus = null, updateWatch = null;
-function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+function esc(t) { const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML.replace(/"/g, "&quot;"); }
+let opener = null;
 function openDialog(title, html, buttons) {
+  if (!$("modal").classList.contains("open")) opener = document.activeElement;
   $("mtitle").textContent = title;
   $("mbody").innerHTML = html;
   const a = $("mactions"); a.innerHTML = "";
@@ -518,7 +745,19 @@ function openDialog(title, html, buttons) {
   $("modal").classList.add("open");
   const p = a.querySelector(".primary") || a.lastChild; if (p) p.focus();
 }
-function closeDialog() { $("modal").classList.remove("open"); updateWatch = null; }
+function closeDialog() {
+  if (!$("modal").classList.contains("open")) return;
+  $("modal").classList.remove("open"); updateWatch = null;
+  if (opener && opener.focus) opener.focus();
+}
+$("modal").addEventListener("keydown", e => {        // Tab stays inside the dialog
+  if (e.key !== "Tab") return;
+  const f = [...$("modal").querySelectorAll("button, input, select, a[href]")].filter(x => !x.disabled);
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 $("modal").addEventListener("click", e => { if (e.target === $("modal") && !updateWatch) closeDialog(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !updateWatch) closeDialog(); });
 
@@ -570,6 +809,92 @@ $("urollback").onclick = () => {
      {text: "Roll back", primary: true, onClick: () => startUpdateWatch("api/update/rollback", "Rolling back", null)}]);
 };
 
+// ---- backup
+const NAMES = {show_camera_preview: "Camera preview on the privacy screen", hide_cursor: "Hide the mouse pointer", latch: "Keep on once triggered",
+  lock_on_session_end: "Lock Windows on disconnect", start_covered: "Cover the moment I connect", schedule_enabled: "Use the schedule",
+  schedule_blocks_input: "Schedule blocks keyboard and mouse", heads_up: "Heads-up badge", fail_closed: "Turn on if the camera is covered",
+  block_local_input: "Block the PC's keyboard and mouse", require_rustdesk_session: "Auto needs a RustDesk session",
+  camera_only_when_needed: "Camera only when needed", motion_min_area_fraction: "Motion sensitivity", motion_sustain_seconds: "Motion must last",
+  hold_seconds: "Keep on after the last detection", session_end_grace_seconds: "Wait after disconnecting", max_block_minutes: "Give input back after",
+  start_clear_seconds: "Clear look needed at the start", person_check_interval: "Time between person checks", covered_brightness: "Covered camera: brightness",
+  covered_contrast: "Covered camera: contrast", covered_seconds: "Covered camera: delay", camera_index: "Camera", camera_width: "Camera width",
+  camera_height: "Camera height", camera_fps: "Camera frame rate", preview_width: "Preview size", trigger: "Turn the screen on for",
+  overlay_theme: "Design", heads_up_position: "Badge position", camera_backend: "Windows capture mode", overlay_message: "Message", schedule: "Schedule", hotkey: "Hotkey"};
+function showValue(k, v) {
+  if (typeof v === "boolean") return v ? "On" : "Off";
+  if (k === "schedule") return v.length ? v.map(r => (r.days.length === 7 ? "Every day" : r.days.map(d => DAYS[d]).join(" ")) + " " + r.start + "–" + r.end).join(", ") : "No hours";
+  if (k === "overlay_theme") { const t = (lastStatus.themes || []).find(t => t.key === v); return t ? t.label : v; }
+  if (k === "motion_min_area_fraction") return "Level " + sensLevel(v);
+  if (k === "max_block_minutes") return v ? v + " min" : "Never";
+  const sel = document.querySelector(`select[data-n="${k}"]`), opt = sel && [...sel.options].find(o => o.value === String(v));
+  if (opt) return opt.text;
+  if (k.endsWith("_seconds") || k === "person_check_interval") return v + " s";
+  return v === "" ? "(empty)" : String(v);
+}
+const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "Unknown date";
+async function askBackup(action, body) {
+  let r;
+  try { r = await fetch("api/backup/" + action, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); }
+  catch (e) { throw new Error("Can't reach BlurIt. Nothing was changed."); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "request failed: " + r.status);
+  return j;
+}
+async function loadBackups() {
+  let list;
+  try {
+    const r = await fetch("api/backups");
+    if (!r.ok) throw 0;
+    list = (await r.json()).backups;
+  } catch (e) { $("blist").innerHTML = '<div class="hint">Couldn\'t load the list.</div>'; return; }
+  $("blist").innerHTML = list.length ? list.map((b, i) => `<div><span>${esc(b.damaged ? "Damaged copy" : when(b.created))}<small>${esc(b.reason)}${b.version ? " · v" + esc(b.version) : ""}</small></span>
+      ${b.damaged ? "" : `<button data-restore="${i}">Restore</button>`}<button data-del="${i}">Delete</button></div>`).join("")
+    : '<div class="hint">No copies yet.</div>';
+  $("blist").querySelectorAll("[data-restore]").forEach(el => el.onclick = () => {
+    const b = list[+el.dataset.restore]; previewRestore({name: b.name}, "Restore this copy?", true); });
+  $("blist").querySelectorAll("[data-del]").forEach(el => el.onclick = () => {
+    const b = list[+el.dataset.del];
+    openDialog("Delete this copy?", `<p>${esc(b.damaged ? "Damaged copy" : when(b.created))}. This can't be undone.</p>`,
+      [{text: "Cancel", onClick: closeDialog},
+       {text: "Delete", primary: true, onClick: async () => { closeDialog(); await post("api/backup/delete", {name: b.name}); loadBackups(); }}]);
+  });
+}
+// src is {name} for a copy on this PC or {data} for a file; machine: also this PC's camera settings
+async function previewRestore(src, title, machine) {
+  let p;
+  try { p = await askBackup("preview", {...src, machine}); }
+  catch (e) { alertLine(e.message); return; }
+  const from = src.data ? `<p>${esc(p.computer ? "From " + p.computer : "From a config file")}${p.created ? ", " + esc(when(p.created)) : ""}</p>` : `<p>${esc(when(p.created))}</p>`;
+  const rows = p.changes.map(c => `<div><span>${esc(NAMES[c.key] || c.key)}</span><span><s>${esc(showValue(c.key, c.old))}</s><br>${esc(showValue(c.key, c.new))}</span></div>`).join("");
+  openDialog(title, from + (rows ? `<div class="changes" tabindex="0" aria-label="What changes">${rows}</div>` : '<div class="what">These settings already match.</div>')
+      + (p.skipped.length ? `<p class="warn">Can't be used, so left alone: ${esc(p.skipped.map(k => NAMES[k] || k).join(", "))}.</p>` : "")
+      + (src.data ? `<label class="check"><input type="checkbox" id="rmachine"${machine ? " checked" : ""}><span>Also use its camera settings<br><span class="hint">Only if it's the same PC, or the same camera.</span></span></label>` : "")
+      + (p.pin_differs ? '<label class="check"><input type="checkbox" id="rpin"><span>Also restore its unlock PIN</span></label>' : ""),
+    [{text: "Cancel", onClick: closeDialog},
+     ...(rows || p.pin_differs ? [{text: "Restore", primary: true, onClick: async () => {
+       const pin = !!($("rpin") && $("rpin").checked);
+       try { render(await askBackup("restore", {...src, machine, pin})); }
+       catch (e) { alertLine(e.message); return; }
+       closeDialog(); hidePin(); alertLine("Settings restored", true); loadBackups();
+     }}] : [])]);
+  if ($("rmachine")) $("rmachine").onchange = e => previewRestore(src, title, e.target.checked);
+}
+$("export").onclick = () => { location.href = "api/backup/export" + ($("exppin").checked ? "?pin=1" : ""); };
+$("import").onclick = () => $("importfile").click();
+$("importfile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  if (f.size > 60000) { alertLine("That file is too big to be BlurIt settings."); return; }
+  let data;
+  try { data = JSON.parse((await f.text()).replace(/^\uFEFF/, "")); } catch (err) { alertLine("That isn't a BlurIt settings file."); return; }
+  previewRestore({data}, "Load these settings?", false);
+};
+$("backupnow").onclick = async () => { if (await post("api/backup/create")) alertLine("Backed up", true); loadBackups(); };
+$("reset").onclick = () => openDialog("Reset to default settings?", "<p>Your schedule, design and detection settings go back to their defaults. A copy is saved first, so you can restore it from this page.</p>",
+  [{text: "Cancel", onClick: closeDialog},
+   {text: "Reset settings", primary: true, onClick: async () => { closeDialog(); if (await post("api/backup/reset")) alertLine("Settings reset", true); loadBackups(); }}]);
+$("noticeok").onclick = () => post("api/backup/dismiss");
+
 // ---- privacy screen designs (little drawings of each one)
 let designsBuilt = false;
 function mockHtml(t) {
@@ -597,7 +922,7 @@ function renderDesigns(s) {
   if (!designsBuilt && s.themes && s.themes.length) {
     box.innerHTML = s.themes.map(t =>
       `<button class="design" data-t="${esc(t.key)}">${mockHtml(t)}<b>${esc(t.label)}</b><small>${esc(t.description)}</small></button>`).join("");
-    box.querySelectorAll(".design").forEach(b => b.onclick = () => post("api/settings", {overlay_theme: b.dataset.t}));
+    box.querySelectorAll(".design").forEach(b => b.onclick = () => save({overlay_theme: b.dataset.t}));
     designsBuilt = true;
   }
   const cur = s.settings && s.settings.overlay_theme;
@@ -608,9 +933,19 @@ function fmtVer(v) {
   if (!v || !v.sha) return (v && v.message) || "unknown";
   return v.short + " · " + (v.message || "") + (v.date ? " (" + v.date.slice(0,10) + ")" : "");
 }
+function tile(id, cls, main, small) {
+  const t = $("t-" + id);
+  t.className = "tile " + cls;
+  t.querySelector("b").textContent = main; t.querySelector("small").textContent = small;
+}
+let pageBuild = null;
 function render(s) {
   if (!s || !s.mode) return;
   lastStatus = s;
+  // after an update or rollback this page belongs to the old version: load the new one
+  const build = s.version + " " + ((s.update && s.update.current && s.update.current.sha) || "");
+  if (pageBuild === null) pageBuild = build;
+  else if (build !== pageBuild && !updateWatch && !$("modal").classList.contains("open") && !rulesDirty && !msgDirty) { location.reload(); return; }
   if (updateWatch) renderUpdateDialog(s);
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("sel", b.dataset.m === s.mode));
   $("badge").textContent = s.screen_on ? "PRIVACY ON" : "Privacy off";
@@ -618,31 +953,33 @@ function render(s) {
   $("whytop").textContent = s.reason || "";
   $("ver").textContent = "v" + s.version;
   document.title = (s.screen_on ? "● " : "") + "BlurIt";
-  $("screen").textContent = s.screen_on ? "On (local monitors covered)" : "Off";
-  $("reason").textContent = s.reason;
-  $("session").textContent = s.session_active ? "Connected" : "Not connected";
-  $("presence").textContent = s.camera_blocked ? "Covered or unavailable" + (s.camera_error ? " (" + s.camera_error + ")" : "")
-      : s.camera_error ? "Error: " + s.camera_error
-      : !s.camera_running ? "Idle"
-      : s.presence ? "Someone / motion detected" : "Clear";
-  $("input").textContent = s.input_blocked ? "Blocked (RustDesk still works)" : "Allowed";
+  const st = s.settings || {};
+  tile("session", s.session_active ? "good" : "", s.session_active ? "Connected" : "Not connected",
+       s.session_active ? "" : "Auto waits for you to connect");
+  if (s.camera_blocked || s.camera_error) tile("camera", "bad", s.camera_running ? "Can't see" : "No picture", s.camera_error || "Covered or unavailable");
+  else if (!s.camera_running) tile("camera", "", "Idle", "Starts when it's needed");
+  else tile("camera", s.presence ? "hot" : "good", s.presence ? "Someone's there" : "Clear", "");
+  tile("input", s.input_blocked ? "hot" : "", s.input_blocked ? "Blocked" : "Working", s.input_blocked ? "Yours still work in RustDesk" : "");
+  tile("schedule", s.scheduled ? "good" : "", !st.schedule_enabled ? "Off" : s.scheduled ? "Active now" : "Waiting",
+       s.next_schedule ? "Next: " + s.next_schedule : "");
+  $("notice").hidden = !s.notice; $("noticetext").textContent = s.notice || "";
   $("hotkey").textContent = s.hotkey;
   for (const [k, v] of Object.entries(s.settings || {})) {
     const cb = document.querySelector(`[data-s="${k}"]`); if (cb) cb.checked = v;
   }
   renderDesigns(s);
-  const st = s.settings || {};
+  document.querySelectorAll("select[data-n]").forEach(el => renderSelect(el, st[el.dataset.n]));
+  if (!msgDirty && document.activeElement !== $("message") && st.overlay_message !== undefined) $("message").value = st.overlay_message;
   const hp = document.querySelector('[data-n="heads_up_position"]');
-  if (st.heads_up_position && document.activeElement !== hp) hp.value = st.heads_up_position;
   hp.disabled = st.heads_up === false;
-  if (!rulesDirty && st.schedule) { const k = JSON.stringify(st.schedule); if (k !== JSON.stringify(rules)) { rules = JSON.parse(k); drawRules(); } }
+  if (!rulesDirty && st.schedule) { const k = JSON.stringify(st.schedule); if (k !== JSON.stringify(rules)) { rules = JSON.parse(k); drawRules(); drawWeek(); } }
   if (st.motion_min_area_fraction !== undefined && editing === null) {
     $("sens").value = sensLevel(st.motion_min_area_fraction);
     document.querySelector('[data-n="motion_sustain_seconds"]').value = st.motion_sustain_seconds;
     document.querySelector('[data-n="hold_seconds"]').value = st.hold_seconds;
-    const tr = document.querySelector('[data-n="trigger"]'); if (document.activeElement !== tr) tr.value = st.trigger;
     showDetect();
   }
+  renderMeter(s.motion);
   $("capture-mode").hidden = !s.windows_camera_modes;
   if (document.activeElement !== $("backend")) $("backend").value = st.camera_backend || "auto";
   if (s.cameras) renderCams(s.cameras, st.camera_index);
@@ -656,17 +993,21 @@ function render(s) {
   $("vlatest").textContent = u.latest
       ? fmtVer(u.latest) + (u.latest.version ? " · v" + u.latest.version : "") + " on " + u.branch
       : "not checked yet";
-  $("vstate").textContent = (u.state || "idle") + (u.detail ? " – " + u.detail : "");
+  const state = u.state || "idle";
+  $("vstate").textContent = state[0].toUpperCase() + state.slice(1) + (u.detail ? ": " + u.detail : "")
+      + (u.checked_at ? " · checked " + new Date(u.checked_at * 1000).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}) : "");
   const busy = ["downloading", "installing requirements", "testing new version", "handing over"].includes(u.state);
   $("uinstall").disabled = !u.available || busy;
   $("updot").classList.toggle("show", !!u.available);
   $("urollback").disabled = !u.can_rollback || busy;
   $("ucheck").disabled = busy;
 }
-let failures = 0;
+let failures = 0, pollTimer = null, polling = false;
 async function poll() {
+  if (polling) return;
+  polling = true; clearTimeout(pollTimer);
   try {
-    const r = await fetch("api/status");
+    const r = await fetch("api/status", {signal: AbortSignal.timeout(8000)});
     if (r.ok) { render(await r.json()); failures = 0; $("conn").textContent = ""; document.body.classList.remove("stale"); }
     else throw 0;
   } catch (e) {
@@ -675,33 +1016,56 @@ async function poll() {
       document.body.classList.add("stale");
     }
   }
-  setTimeout(poll, 1000);
+  polling = false;
+  // the motion meter needs a quicker beat; a page in the background a slower one
+  pollTimer = setTimeout(poll, document.hidden ? 5000 : currentTab === "detection" ? 400 : 1000);
 }
 
 // ---- log
-let logAfter = 0, logPid = null;
-async function pollLog() {
+let logAfter = 0, logPid = null, logTimer = null, logBusy = false, logLines = [];
+const LOG_MAX = 2000;
+const logClass = l => / (ERROR|CRITICAL) /.test(l) ? "e" : / WARNING /.test(l) ? "w" : "";
+function logShown(l) {
+  const q = $("logfind").value.trim().toLowerCase();
+  return (!$("loglevel").value || logClass(l)) && (!q || l.toLowerCase().includes(q));
+}
+function addLog(lines, fresh) {
+  const box = $("log"), atEnd = fresh || box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  if (fresh) box.textContent = "";
+  const part = document.createDocumentFragment();
+  for (const l of lines) if (logShown(l)) part.append(Object.assign(document.createElement("div"), {textContent: l, className: logClass(l)}));
+  box.append(part);
+  while (box.childElementCount > LOG_MAX) box.firstElementChild.remove();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+$("logfind").oninput = $("loglevel").onchange = () => addLog(logLines, true);
+async function pollLog() {                 // only while the log is on screen
+  if (logBusy) return;
+  clearTimeout(logTimer);
+  if (currentTab !== "log" || document.hidden) return;
+  logBusy = true;
+  let again = 2000;
   try {
     const r = await fetch("api/logs?after=" + logAfter);
     if (r.ok) {
       const j = await r.json();
       if (logPid !== null && j.pid !== logPid) {        // BlurIt restarted or updated
         // the new instance re-reads the log file, so start the view fresh
-        logPid = j.pid; logAfter = 0; $("log").value = ""; setTimeout(pollLog, 0); return;
+        logAfter = 0; logLines = []; addLog([], true); again = 0;
+      } else {
+        const first = logAfter === 0;
+        logLines = logLines.concat(j.lines).slice(-LOG_MAX);
+        if (j.lines.length) addLog(j.lines, first);
+        logAfter = j.last;
       }
       logPid = j.pid;
-      if (j.lines.length) {
-        const ta = $("log"), atEnd = ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 20;
-        ta.value += j.lines.join("\n") + "\n";
-        if (atEnd) ta.scrollTop = ta.scrollHeight;
-      }
-      logAfter = j.last;
     }
   } catch (e) {}
-  setTimeout(pollLog, 2000);
+  logBusy = false;
+  logTimer = setTimeout(pollLog, again);
 }
 $("logcopy").onclick = async () => {
-  let text = $("log").value;
+  let text = logLines.join("\n") + "\n";
   try {
     const r = await fetch("api/logs?full=1&after=999999999");
     const j = await r.json();
@@ -713,11 +1077,11 @@ $("logcopy").onclick = async () => {
   try { ok = document.execCommand("copy"); } catch (e) {}
   ta.remove();
   if (!ok && navigator.clipboard) { try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {} }
-  $("logcopy").textContent = ok ? "Copied" : "Select the text and press Ctrl+C";
+  $("logcopy").textContent = ok ? "Copied" : "Couldn't copy";
   setTimeout(() => $("logcopy").textContent = "Copy log", 2000);
 };
 
-showTab(); poll(); pollLog();
+showTab(); poll();
 </script>
 </body>
 </html>

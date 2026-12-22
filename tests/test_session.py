@@ -35,3 +35,20 @@ def test_p2p_needs_connection_manager():
 def test_ignores_other_processes_and_closed_connections():
     conns = [c(50005, "1.2.3.4", 21117, pid=99), c(21118, "1.2.3.4", 1, status="TIME_WAIT")]
     assert not session_from_connections(conns, {10}, True)[0]
+
+
+def test_only_rustdesk_is_asked_for_its_command_line(monkeypatch):
+    from blurit import session
+
+    class P:
+        def __init__(self, pid, name, cmd):
+            self.pid, self.info, self.cmd = pid, {"name": name}, cmd
+
+        def cmdline(self):
+            if self.cmd is None:
+                raise AssertionError("slow call on an unrelated process")
+            return self.cmd
+
+    monkeypatch.setattr(session.psutil, "process_iter", lambda attrs: [
+        P(1, "chrome.exe", None), P(2, "RustDesk.exe", ["rustdesk.exe", "--cm"]), P(3, "rustdesk.exe", ["rustdesk.exe"])])
+    assert session._rustdesk_processes({"rustdesk.exe"}) == ({2, 3}, True)

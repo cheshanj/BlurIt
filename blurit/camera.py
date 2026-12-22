@@ -130,15 +130,24 @@ class Camera(threading.Thread):
         cache = self._jpeg_cache
         if cache and cache[0] == fid:
             return cache
-        ok, buf = cv2.imencode(".jpg", self.annotate(frame), [cv2.IMWRITE_JPEG_QUALITY, quality])
+        ok, buf = cv2.imencode(".jpg", self.annotate(frame, self.VIEW_WIDTH), [cv2.IMWRITE_JPEG_QUALITY, quality])
         if not ok:
             return fid, None
         self._jpeg_cache = (fid, buf.tobytes())
         return self._jpeg_cache
 
-    def annotate(self, frame: np.ndarray) -> np.ndarray:
-        out = frame.copy()
-        for x, y, w, h in self.detector.boxes if self.present else []:
+    VIEW_WIDTH = 800   # the page never shows it larger; HD frames only cost bandwidth
+
+    def annotate(self, frame: np.ndarray, max_width: int | None = None) -> np.ndarray:
+        fh, fw = frame.shape[:2]
+        k = 1.0
+        if max_width and fw > max_width:
+            k = max_width / fw
+            out = cv2.resize(frame, (max_width, max(1, round(fh * k))), interpolation=cv2.INTER_AREA)
+        else:
+            out = frame.copy()
+        for box in self.detector.boxes if self.present else []:
+            x, y, w, h = (int(v * k) for v in box)
             cv2.rectangle(out, (x, y), (x + w, y + h), (0, 0, 255), 2)
         label = ("COVERED?" if self.blocked else
                  "PERSON/MOTION" if self.present else "clear")
@@ -185,6 +194,7 @@ class Camera(threading.Thread):
         return None
 
     def run(self) -> None:
+        misses = 0
         while not self._stop.is_set():
             self._wanted.wait()
             if self._stop.is_set():
@@ -198,14 +208,18 @@ class Camera(threading.Thread):
                     capture[0].release()
                 break
             if capture is None:
-                self.error = f"cannot read frames from camera {index}"
-                log.warning(self.error)
+                misses += 1
+                error = f"cannot read frames from camera {index}"
+                if error != self.error:           # say it once, not on every retry
+                    log.warning("%s; still trying", error)
+                self.error = error
                 self._set_blocked(True)
                 # retry; meanwhile (fail closed) the privacy screen stays up
-                self._reopen.wait(5)
+                self._reopen.wait(min(5 * misses, 15))
                 if not self._wanted.is_set():
                     self._set_blocked(False)
                 continue
+            misses = 0
             cap, first_frame = capture
             self.error = None
             log.info("camera %d opened", index)

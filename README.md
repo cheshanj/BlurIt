@@ -21,7 +21,8 @@ you keep full control.
 - **Lock PC** button and **change PIN** on the page
 - **Nothing is recorded.** Frames live in memory only and are never written to disk.
 - **Over-the-air updates** from the web page, switched over without taking the privacy screen down
-- **Log view** on the web page with a Copy button
+- **Backup and restore**: move your settings to another PC with a file, or go back to an earlier copy on this one
+- **Log view** on the web page with search, a warnings filter and a Copy button
 
 ## How it works
 
@@ -128,7 +129,7 @@ in the BlurIt folder, or copy `web_token` from `%APPDATA%\BlurIt\config.json`.
 
 The page has a sidebar with **Overview** (camera and status), **Privacy screen**
 (design and preview), **Schedule**, **Camera & detection**, **Settings**,
-**Updates** and **Log**. The Auto/On/Off switch, the privacy status and a
+**Backup**, **Updates** and **Log**. The Auto/On/Off switch, the privacy status and a
 **Lock PC** button stay at the top of every section.
 
 - **Schedule**: rows of days plus start and end times. During those hours Auto
@@ -152,7 +153,21 @@ The page has a sidebar with **Overview** (camera and status), **Privacy screen**
 - **Settings** on the page: show or hide the camera preview on the privacy screen, hide the mouse pointer, lock Windows when RustDesk disconnects, and keep the privacy screen on once triggered.
 - **Privacy screen design** on the page: Midnight (default), Clock, Do not disturb, Light or Blackout. It switches right away, even while the screen is up.
 - Without a working camera (none plugged in, or one that only sends a blank picture), the privacy screen leaves out the preview and the "monitored by camera" line.
+- **Privacy screen message**: change the line under the title on the Privacy screen page.
+- **Motion meter** on Camera & detection: live movement against the point where it starts to count, so you can set the sensitivity by eye.
 - **Log**: the recent log, including what happened while you were disconnected. Use **Copy log** to grab it.
+
+### Backup and restore
+
+On the **Backup** page:
+
+- **Download settings** saves your settings, schedule and design to a file. **Choose a file** on another PC shows what would change before you accept. Camera settings stay behind unless you ask for them. The file never holds the access token, and holds the unlock PIN only if you tick the box (it is readable text, so keep that file safe). A copied `config.json` works too.
+- **Copies on this PC** are in `%APPDATA%\BlurIt\backups`. BlurIt makes one before the first change of the day, before an update or rollback, and before a restore, import or reset. It keeps your 20 newest and its own 12 newest. These copies include the PIN, like `config.json` itself.
+- **Reset settings** goes back to the defaults but keeps your PIN, access token and camera choice.
+
+A restore never changes the access token, the network settings or where updates come from.
+
+If `config.json` gets damaged (or a hand edit has a typo), BlurIt starts from its last good copy, `config.json.bak`, says so on the page, and keeps the unreadable file as `config.broken.json`.
 
 ### Updates
 

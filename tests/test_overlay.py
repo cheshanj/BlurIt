@@ -196,3 +196,19 @@ def test_frost_hides_detail():
     assert out.size == (960, 540)
     px = [out.getpixel((480, y))[0] for y in range(200, 340)]
     assert max(px) - min(px) < 12                     # the lines are gone: an even grey
+
+
+def test_message_change_redraws(overlay):
+    o = overlay
+    o.cfg.overlay_message = "Back at 3"
+    o._apply_theme()
+    assert o._screens[0].c.itemcget("message", "text") == "Back at 3"
+
+
+def test_frost_part_matches_a_crop():
+    from PIL import Image
+    rng = np.random.default_rng(1)
+    img = Image.fromarray(rng.integers(0, 255, (960, 1920, 3), np.uint8))
+    whole = ov.frost_tiny(img, (960, 0, 960, 960))
+    crop = ov.frost_tiny(img.crop((960, 0, 1920, 960)))
+    assert whole.size == (20, 20) and np.abs(np.asarray(whole, int) - np.asarray(crop, int)).max() <= 1

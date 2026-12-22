@@ -29,13 +29,15 @@ RENDEZVOUS_PORTS = {21114, 21115, 21116}
 
 
 def _rustdesk_processes(names: set[str]) -> tuple[set[int], bool]:
+    # Runs every second. Reading a command line is slow on Windows, so only
+    # RustDesk's own processes are asked for theirs.
     pids, cm = set(), False
-    for p in psutil.process_iter(["name", "cmdline"]):
+    for p in psutil.process_iter(["name"]):
         try:
             if (p.info["name"] or "").lower() not in names:
                 continue
             pids.add(p.pid)
-            cmd = p.info["cmdline"] or []
+            cmd = p.cmdline() or []
             if any(arg.lower() == "--cm" for arg in cmd[1:]):
                 cm = True
         except (psutil.NoSuchProcess, psutil.AccessDenied):

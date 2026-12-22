@@ -42,3 +42,15 @@ def test_describe_until():
     assert sch.describe_until(dt.datetime(2026, 12, 9, 18, 0), now, False) == "6:00 PM"
     assert sch.describe_until(dt.datetime(2026, 12, 10, 6, 0), now, True) == "06:00 tomorrow"
     assert sch.describe_until(dt.datetime(2026, 12, 12, 6, 0), now, True) == "Sat 06:00"
+
+
+def test_next_start_text():
+    import datetime as dt
+    from blurit.schedule import next_start_text
+    rules = [{"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "18:00"}]
+    fri = dt.datetime(2026, 12, 18, 19, 0)
+    assert next_start_text(rules, fri, True) == "Mon 08:00"
+    assert next_start_text(rules, fri - dt.timedelta(days=1), False) == "8:00 AM tomorrow"
+    assert next_start_text([], fri, True) is None
+    # only today's weekday, already started: a week from now
+    assert next_start_text([{"days": [4], "start": "08:00", "end": "09:00"}], fri, True) == "Fri 08:00"

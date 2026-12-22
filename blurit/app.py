@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import logging
 import logging.handlers
@@ -17,18 +18,63 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__, logo, themes
+from . import __version__, backup, logo, schedule, themes
 from .config import HEADS_UP_POSITIONS, Config
+from .inputblock import parse_hotkey
 
 log = logging.getLogger("blurit")
 
-# on/off settings the control page may change
+# on/off settings the control page and settings files may change
 SETTINGS = ("show_camera_preview", "hide_cursor", "latch", "lock_on_session_end",
-            "start_covered", "schedule_enabled", "schedule_blocks_input", "heads_up")
+            "start_covered", "schedule_enabled", "schedule_blocks_input", "heads_up", "fail_closed",
+            "block_local_input", "require_rustdesk_session", "camera_only_when_needed")
 # number settings: (lowest, highest)
 NUMBERS = {"motion_min_area_fraction": (0.001, 0.2), "motion_sustain_seconds": (0.0, 30.0),
-           "hold_seconds": (1.0, 600.0)}
-TRIGGERS = ("person_or_motion", "person", "motion")
+           "hold_seconds": (1.0, 600.0), "session_end_grace_seconds": (5.0, 600.0),
+           "max_block_minutes": (0.0, 1440.0), "start_clear_seconds": (0.0, 60.0),
+           "person_check_interval": (0.1, 5.0), "covered_brightness": (0.0, 100.0),
+           "covered_contrast": (0.0, 50.0), "covered_seconds": (0.5, 60.0)}
+# whole numbers
+INTEGERS = {"camera_index": (0, 9), "camera_width": (160, 3840), "camera_height": (120, 2160),
+            "camera_fps": (1, 60), "preview_width": (120, 1280)}
+CHOICES = {"trigger": ("person_or_motion", "person", "motion"), "overlay_theme": tuple(themes.THEMES),
+           "heads_up_position": HEADS_UP_POSITIONS, "camera_backend": ("auto", "msmf", "dshow")}
+MESSAGE_MAX = 200
+
+
+def settings_keys() -> tuple[str, ...]:
+    """Every setting that can be changed from the page and kept in a backup."""
+    return SETTINGS + tuple(NUMBERS) + tuple(INTEGERS) + tuple(CHOICES) + ("overlay_message", "schedule", "hotkey")
+
+
+def clean_setting(k: str, v):
+    """The value to store for setting k. Raises ValueError if it is unusable."""
+    number = isinstance(v, (int, float)) and not isinstance(v, bool)
+    if k in SETTINGS and isinstance(v, bool):
+        return v
+    if k in NUMBERS and number:
+        lo, hi = NUMBERS[k]
+        return min(hi, max(lo, float(v)))
+    if k in INTEGERS and number and v == v and INTEGERS[k][0] <= v <= INTEGERS[k][1]:
+        return int(v)
+    if k in CHOICES and v in CHOICES[k]:
+        return v
+    if k == "overlay_message" and isinstance(v, str) and len(v.strip()) <= MESSAGE_MAX:
+        return v.strip()
+    if k == "schedule":
+        return schedule.clean_rules(v)
+    if k == "hotkey" and isinstance(v, str):
+        parse_hotkey(v)
+        return v
+    raise ValueError(f"can't set {k} to {v!r}")
+
+
+def clean_pin(pin) -> str:
+    pin = str(pin).strip()
+    # ASCII only: the keyboard hook turns number keys into 0-9
+    if not (pin.isascii() and pin.isdigit() and 4 <= len(pin) <= 12):
+        raise ValueError("the PIN must be 4 to 12 digits")
+    return pin
 
 
 class App:
@@ -45,6 +91,7 @@ class App:
 
         self.cfg = cfg
         self.config_path = Path(config_path)
+        self.notice = getattr(cfg, "notice", "") or os.environ.pop("BLURIT_CONFIG_NOTICE", "")
         self.takeover_from = takeover_from
         self.run_dir = run_dir()
         self.pid = os.getpid()
@@ -156,9 +203,12 @@ class App:
             "cursor_hiding_available": self.overlay.cursor.available,
             "hotkey": self.cfg.hotkey,
             "settings": {k: getattr(self.cfg, k) for k in
-                         SETTINGS + tuple(NUMBERS) + ("overlay_theme", "trigger", "schedule", "camera_index",
-                                                      "camera_backend", "heads_up_position")},
+                         settings_keys()},
+            "motion": self.camera.detector.motion_fraction if self.camera.latest()[1] is not None else None,
+            "notice": self.notice,
             "scheduled": st.scheduled,
+            "next_schedule": schedule.next_start_text(self.cfg.schedule, datetime.datetime.now(), self.controller.h24)
+            if self.cfg.schedule_enabled and not st.scheduled else None,
             "cameras": self.camera.scan_status(),
             "themes": themes.catalog(),
             "update": self.updater.status(),
@@ -167,39 +217,53 @@ class App:
     def change_settings(self, changes: dict) -> None:
         """Apply settings from the control page. Raises ValueError (nothing is
         changed) if any value is unusable."""
-        from .schedule import clean_rules
-        updates = {}
-        for k, v in changes.items():
-            if k in SETTINGS and isinstance(v, bool):
+        updates = {k: clean_setting(k, v) for k, v in changes.items()}
+        backup.save_daily(self.cfg, self.config_path, settings_keys())
+        _apply_settings(self, updates)
+
+    # ---- backup & restore --------------------------------------------------------
+    def export_settings(self, with_pin: bool) -> dict:
+        return backup.make(self.cfg, settings_keys(), with_pin)
+
+    def backup_now(self) -> None:
+        backup.save(self.cfg, self.config_path, settings_keys(), "manual")
+
+    def plan_restore(self, data, machine: bool) -> tuple[dict, list[str]]:
+        """What restoring ``data`` would change: ({setting: new value}, unusable settings)."""
+        updates, skipped = {}, []
+        for k in settings_keys():
+            if k not in data["settings"] or (k in backup.MACHINE_KEYS and not machine):
+                continue
+            try:
+                v = clean_setting(k, data["settings"][k])
+            except (ValueError, TypeError, AttributeError):
+                skipped.append(k)
+                continue
+            if v != getattr(self.cfg, k):
                 updates[k] = v
-            elif k in NUMBERS and isinstance(v, (int, float)) and not isinstance(v, bool):
-                lo, hi = NUMBERS[k]
-                updates[k] = min(hi, max(lo, float(v)))
-            elif k == "trigger" and v in TRIGGERS:
-                updates[k] = v
-            elif k == "overlay_theme" and v in themes.THEMES:
-                updates[k] = v
-            elif k == "heads_up_position" and v in HEADS_UP_POSITIONS:
-                updates[k] = v
-            elif k == "schedule":
-                updates[k] = clean_rules(v)
-            elif k == "camera_backend" and v in ("auto", "msmf", "dshow"):
-                updates[k] = v
-            elif k == "camera_index" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 9:
-                updates[k] = v
-            else:
-                raise ValueError(f"can't set {k} to {v!r}")
-        old_camera = (self.cfg.camera_index, self.cfg.camera_backend)
-        for k, v in updates.items():
-            setattr(self.cfg, k, v)
-            log.info("setting %s = %s", k, v)
-        self.cfg.save(self.config_path)
-        if (self.cfg.camera_index, self.cfg.camera_backend) != old_camera:
-            self.camera.reopen()
-        self.overlay.apply_theme()
-        self.overlay.set_preview_visible(self.cfg.show_camera_preview)
-        self.overlay.apply_cursor_setting()
-        self.controller.refresh()
+        return updates, skipped
+
+    def preview_restore(self, data, machine: bool) -> dict:
+        updates, skipped = self.plan_restore(data, machine)
+        pin = data.get("unlock_pin")
+        return {"computer": data.get("computer"), "created": data.get("created"), "version": data.get("version"),
+                "changes": [{"key": k, "old": getattr(self.cfg, k), "new": v} for k, v in updates.items()],
+                "skipped": skipped, "has_pin": bool(pin), "pin_differs": bool(pin) and str(pin) != self.cfg.unlock_pin}
+
+    def restore_settings(self, data, machine: bool, with_pin: bool) -> None:
+        updates, _ = self.plan_restore(data, machine)
+        pin = clean_pin(data["unlock_pin"]) if with_pin and data.get("unlock_pin") else None
+        # no safety copy, no restore
+        backup.save(self.cfg, self.config_path, settings_keys(), "restore")
+        log.info("restoring settings (%d changed)", len(updates))
+        _apply_settings(self, updates, pin)
+
+    def reset_settings(self) -> None:
+        """Back to defaults, except the PIN and which camera this PC uses."""
+        fresh = Config()
+        backup.save(self.cfg, self.config_path, settings_keys(), "reset")
+        log.info("resetting settings to their defaults")
+        _apply_settings(self, {k: getattr(fresh, k) for k in settings_keys() if k not in backup.MACHINE_KEYS})
 
     def lock_now(self, source: str = "web") -> None:
         from .winutil import lock_workstation
@@ -211,15 +275,9 @@ class App:
         import secrets
         if pin is None:
             pin = "".join(secrets.choice("0123456789") for _ in range(6))
-        pin = str(pin).strip()
-        # ASCII only: the keyboard hook turns number keys into 0-9
-        if not (pin.isascii() and pin.isdigit() and 4 <= len(pin) <= 12):
-            raise ValueError("the PIN must be 4 to 12 digits")
-        self.cfg.unlock_pin = pin
-        self.blocker.pin.pin = pin
-        self.blocker.pin.digits = ""
-        self.cfg.save(self.config_path)
-        log.info("unlock PIN changed")
+        pin = clean_pin(pin)
+        backup.save_daily(self.cfg, self.config_path, settings_keys())
+        _apply_settings(self, {}, pin)
         return pin
 
     # ---- seamless update handoff (old side) ----------------------------------------
@@ -228,6 +286,10 @@ class App:
         if not os.environ.get("BLURIT_SUPERVISED"):
             raise RuntimeError("updates need BlurIt to run under its supervisor "
                                "(start it with 'python -m blurit')")
+        try:
+            backup.save(self.cfg, self.config_path, settings_keys(), "update")
+        except OSError:
+            log.exception("couldn't back up the settings before the update")
         st = self.controller.state()
         handoff = {"mode": st.mode, "session": st.session_active, "screen_on": st.screen_on,
                    "input_blocked": st.input_blocked, "time": time.time()}
@@ -362,6 +424,45 @@ class App:
             (self.run_dir / f"armed-{i}").unlink(missing_ok=True)
 
 
+_apply_lock = threading.Lock()
+
+
+def _apply_settings(app, updates: dict, pin: str | None = None) -> None:
+    """Store already checked settings (and PIN), save once, and put them to use."""
+    with _apply_lock:
+        cfg = app.cfg
+        old = {k: getattr(cfg, k) for k in updates}
+        old_pin = cfg.unlock_pin
+        for k, v in updates.items():
+            setattr(cfg, k, v)
+        if pin is not None:
+            cfg.unlock_pin = pin
+        try:
+            cfg.save(app.config_path)
+        except OSError:
+            for k, v in old.items():     # not saved: don't act as if it were
+                setattr(cfg, k, v)
+            cfg.unlock_pin = old_pin
+            raise
+        for k, v in updates.items():
+            if v != old[k]:
+                log.info("setting %s = %s", k, v)
+        if pin is not None:
+            app.blocker.pin.pin = pin
+            app.blocker.pin.digits = ""
+            log.info("unlock PIN changed")
+        if not updates:
+            return
+        if any(updates.get(k, old.get(k)) != old.get(k) for k in backup.MACHINE_KEYS):
+            app.camera.reopen()
+        if "hotkey" in updates:
+            app.blocker.hotkey_mods, app.blocker.hotkey_vk = parse_hotkey(cfg.hotkey)
+        app.overlay.apply_theme()
+        app.overlay.set_preview_visible(cfg.show_camera_preview)
+        app.overlay.apply_cursor_setting()
+    app.controller.refresh()
+
+
 _mutex = None
 
 
@@ -398,7 +499,7 @@ def _setup_logging(cfg: Config, config_path, name: str) -> None:
 def self_test() -> int:
     """Import every module and load the config; run before an update goes live."""
     import importlib
-    for m in ("camera", "controller", "detector", "inputblock", "overlay", "session",
+    for m in ("backup", "camera", "controller", "detector", "inputblock", "overlay", "session",
               "supervisor", "themes", "logo", "updater", "web", "winutil"):
         importlib.import_module(f"blurit.{m}")
     Config.load()
@@ -434,10 +535,16 @@ def main(argv=None) -> int:
 
     if not (args.worker or args.no_supervisor):
         _setup_logging(cfg, path, "supervisor")
+        if cfg.notice:
+            log.error(cfg.notice)
+            # the worker loads the repaired file; tell it, so the page can say what happened
+            os.environ["BLURIT_CONFIG_NOTICE"] = cfg.notice
         from .supervisor import main as supervise
         return supervise(argv)
 
     _setup_logging(cfg, path, "blurit")
+    if cfg.notice:
+        log.error(cfg.notice)
     if not args.takeover and not _single_instance():
         log.error("BlurIt is already running")
         return 1

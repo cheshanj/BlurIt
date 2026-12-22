@@ -72,6 +72,7 @@ class Supervisor:
         env = dict(os.environ, BLURIT_SUPERVISED="1")
         env.pop("PYTHONPATH", None)
         p = subprocess.Popen(args, cwd=str(code_dir), env=env)
+        os.environ.pop("BLURIT_CONFIG_NOTICE", None)     # only the first worker needs to say it
         self.workers[p.pid] = (p, code_dir)
         self.ids[p.pid] = {p.pid}
         log.info("started worker %s from %s%s", p.pid, code_dir,
