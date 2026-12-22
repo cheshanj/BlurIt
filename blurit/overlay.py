@@ -178,15 +178,29 @@ FROST_FACTOR = 48          # the desktop is shrunk this many times before blurri
 FROST_SECONDS = 1.5
 
 
-def frost(img, out_size):
-    """Turn a screenshot into an unreadable frosted-glass background of out_size."""
+def frost_tiny(img, box=None):
+    """Shrink a screenshot (or the (left, top, width, height) part of it) until
+    nothing is readable. Everything after this works from the tiny picture."""
+    from PIL import Image
+    x, y, w, h = box or (0, 0, *img.size)
+    # RGBA would blend by alpha when shrinking, so convert first in that case
+    img = img if img.mode == "RGB" else img.convert("RGB")
+    return img.resize((max(6, w // FROST_FACTOR), max(4, h // FROST_FACTOR)), Image.BOX,
+                      box=(x, y, x + w, y + h))
+
+
+def frost_finish(tiny, out_size):
+    """Blur, darken and enlarge a frost_tiny picture into a background of out_size."""
     from PIL import Image, ImageEnhance, ImageFilter
-    w, h = img.size
-    tiny = img.convert("RGB").resize((max(6, w // FROST_FACTOR), max(4, h // FROST_FACTOR)), Image.BOX)
     tiny = tiny.filter(ImageFilter.GaussianBlur(1.2))
     tiny = ImageEnhance.Color(tiny).enhance(1.25)
     tiny = ImageEnhance.Brightness(tiny).enhance(0.45)   # dark enough for white text
     return tiny.resize(out_size, Image.BICUBIC)
+
+
+def frost(img, out_size):
+    """Turn a screenshot into an unreadable frosted-glass background of out_size."""
+    return frost_finish(frost_tiny(img), out_size)
 
 
 class _Screen:
@@ -197,6 +211,7 @@ class _Screen:
         self.rect = rect
         self.win32 = win32
         self.cfg = cfg
+        self.message, self.cfg_preview_width = cfg.overlay_message, cfg.preview_width
         self.theme = th = theme or themes.get(cfg.overlay_theme)
         self.h24 = h24
         x, y, w, h = rect
@@ -668,6 +683,7 @@ class Overlay:
     def _frost_loop(self):
         """Grab what's under the privacy screen (it is left out of screen
         captures) and blur it beyond recognition, off the Tk thread."""
+        drawn = None
         while True:
             self._frost_now.wait(FROST_SECONDS)
             self._frost_now.clear()
@@ -681,13 +697,15 @@ class Overlay:
                 vx = min(s.rect[0] for s in screens)
                 vy = min(s.rect[1] for s in screens)
                 desk = ImageGrab.grab(all_screens=True)
-                out = []
-                for s in screens:
-                    x, y, w, h = s.rect
-                    shot = desk.crop((x - vx, y - vy, x - vx + w, y - vy + h))
-                    out.append(frost(shot, (max(1, w // 2), max(1, h // 2))))
+                tiny = [frost_tiny(desk, (s.rect[0] - vx, s.rect[1] - vy, s.rect[2], s.rect[3])) for s in screens]
                 del desk
+                # most of the time nothing changed: skip the enlarging and redrawing
+                key = (screens, [t.tobytes() for t in tiny])
+                if key == drawn:
+                    continue
+                out = [frost_finish(t, (max(1, s.w // 2), max(1, s.h // 2))) for t, s in zip(tiny, screens)]
                 self.call_soon(self._set_frost, screens, out)
+                drawn = key
             except Exception:
                 log.exception("frosted background failed")
                 time.sleep(5)
@@ -769,7 +787,8 @@ class Overlay:
             self.root.after(100, self._watch_badges)
 
     def _apply_theme(self):
-        if any(s.theme.key != self.cfg.overlay_theme for s in self._screens):
+        if any((s.theme.key, s.message, s.cfg_preview_width) !=
+               (self.cfg.overlay_theme, self.cfg.overlay_message, self.cfg.preview_width) for s in self._screens):
             self._rebuild()
             self._frost_now.set()
 

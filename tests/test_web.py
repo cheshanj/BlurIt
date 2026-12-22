@@ -20,7 +20,8 @@ class FakeCamera:
 
 
 class FakeApp:
-    def __init__(self, port):
+    def __init__(self, port, config_path=None):
+        self.config_path = config_path
         self.cfg = Config(unlock_pin="1", web_token="secret", web_port=port, web_bind=["127.0.0.1"])
         self.controller = Controller(self.cfg)
         self.camera = FakeCamera()
@@ -155,5 +156,56 @@ def test_lock_pin_cameras_and_bad_settings():
         assert code == 200 and body.startswith(b"\xff\xd8")
         assert req(base + "/api/cameras/3.jpg?token=secret")[0] == 404
         assert req(base + "/api/cameras/1.jpg")[0] == 401
+    finally:
+        srv.stop()
+
+
+def test_backup_endpoints(tmp_path):
+    import gzip
+    import http.client
+    port = free_port()
+    app = FakeApp(port, tmp_path / "config.json")
+    app.export_settings = lambda pin: {"kind": "blurit-settings", "pin": pin}
+    app.restored = []
+    app.preview_restore = lambda data, machine: {"changes": [], "machine": machine}
+    app.restore_settings = lambda data, machine, pin: app.restored.append((data["settings"], machine, pin))
+    srv = WebServer(app)
+    srv.start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(50):
+        if srv.urls:
+            break
+        time.sleep(0.05)
+    h = {"X-BlurIt-Token": "secret", "Content-Type": "application/json"}
+    good = {"kind": "blurit-settings", "format": 1, "settings": {"latch": True}}
+    try:
+        for path in ("/api/backups", "/api/backup/export"):
+            assert req(base + path)[0] == 401
+        assert req(base + "/api/backup/reset", data=b"{}")[0] == 401
+        code, body, hdrs = req(base + "/api/backup/export", headers=h)
+        assert code == 200 and "attachment" in hdrs["Content-Disposition"] and json.loads(body)["pin"] is False
+        assert json.loads(req(base + "/api/backups", headers=h)[1]) == {"backups": []}
+        body = json.dumps({"data": good, "machine": True}).encode()
+        assert json.loads(req(base + "/api/backup/preview", data=body, headers=h)[1])["machine"] is True
+        assert not app.restored
+        assert req(base + "/api/backup/restore", data=body, headers=h)[0] == 200
+        assert app.restored == [({"latch": True}, True, False)]
+        for bad in ({"data": {"a": 1}}, {"name": "../config.json"}, {"name": 5}, {}):
+            assert req(base + "/api/backup/restore", data=json.dumps(bad).encode(), headers=h)[0] == 400
+        assert req(base + "/api/settings", data=b"[1]", headers=h)[0] == 400
+        assert req(base + "/api/backup/nope", data=b"{}", headers=h)[0] == 404
+
+        # one connection serves many requests; an oversized one is refused and closed
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        for _ in range(3):
+            c.request("GET", "/", headers={**h, "Accept-Encoding": "gzip"})
+            r = c.getresponse()
+            assert b"BlurIt" in gzip.decompress(r.read()) and not r.will_close
+        c.putrequest("POST", "/api/backup/restore")
+        c.putheader("X-BlurIt-Token", "secret")
+        c.putheader("Content-Length", "9999999")
+        c.endheaders()
+        r = c.getresponse()
+        assert r.status == 413 and r.will_close
     finally:
         srv.stop()

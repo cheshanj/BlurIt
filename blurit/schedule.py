@@ -72,6 +72,19 @@ def _covering_end(rules, now: dt.datetime) -> dt.datetime | None:
     return best
 
 
+def next_start_text(rules, now: dt.datetime, h24: bool) -> str | None:
+    """When the next scheduled stretch opens, e.g. '08:00 tomorrow'; None if never."""
+    best = None
+    for r in rules or []:
+        for ahead in range(8):
+            day = now.date() + dt.timedelta(days=ahead)
+            opens = dt.datetime.combine(day, parse_hhmm(r["start"]))
+            if day.weekday() in r["days"] and opens > now:
+                best = opens if best is None else min(best, opens)
+                break
+    return None if best is None else describe_until(best, now, h24)
+
+
 def describe_until(end: dt.datetime, now: dt.datetime, h24: bool) -> str:
     t = f"{end.hour:02d}:{end.minute:02d}" if h24 else \
         f"{(end.hour % 12) or 12}:{end.minute:02d} {'AM' if end.hour < 12 else 'PM'}"

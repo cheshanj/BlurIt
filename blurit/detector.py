@@ -15,6 +15,12 @@ log = logging.getLogger(__name__)
 
 
 class PresenceDetector:
+    # With a perfectly still picture and nobody in it, look for people only
+    # this often. The first small movement brings back the full rate at once.
+    IDLE_CHECK_SECONDS = 2.0
+    STILL_SECONDS = 5.0
+    STILL_FRACTION = 0.001
+
     def __init__(self, cfg, clock=time.monotonic):
         self.cfg = cfg
         self.clock = clock
@@ -35,7 +41,7 @@ class PresenceDetector:
         self._motion_since: float | None = None
         self._last_person_check = 0.0
         self._last_person_result = False
-        self._last_motion_at = 0.0
+        self._last_stir_at: float | None = None
         self.boxes: list[tuple[int, int, int, int]] = []
         self.motion_fraction = 0.0
         self.covered = False
@@ -45,6 +51,7 @@ class PresenceDetector:
                                                       detectShadows=False)
         self._motion_since = None
         self._last_person_result = False
+        self._last_stir_at = None
 
     # -------------------------------------------------------------------------
     def motion(self, gray_small: np.ndarray) -> float:
@@ -83,9 +90,10 @@ class PresenceDetector:
 
         frac = self.motion(gray)
         self.motion_fraction = frac
+        if self._last_stir_at is None or frac >= self.STILL_FRACTION:
+            self._last_stir_at = now          # far below what counts as motion
         moving = frac >= self.cfg.motion_min_area_fraction
         if moving:
-            self._last_motion_at = now
             if self._motion_since is None:
                 self._motion_since = now
         else:
@@ -99,9 +107,12 @@ class PresenceDetector:
         if trig == "motion":
             return moving
 
-        # run the (slower) person check at a limited rate; when the trigger also
-        # accepts motion we only bother while something moved recently
-        due = now - self._last_person_check >= self.cfg.person_check_interval
+        # run the (slower) person check at a limited rate, and slower still
+        # while the room is empty and nothing at all has moved for a while
+        interval = self.cfg.person_check_interval
+        if not self._last_person_result and now - self._last_stir_at >= self.STILL_SECONDS:
+            interval = max(interval, self.IDLE_CHECK_SECONDS)
+        due = now - self._last_person_check >= interval
         if due:
             self._last_person_check = now
             self._last_person_result = self.person(small, gray)

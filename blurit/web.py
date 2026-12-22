@@ -10,12 +10,14 @@
 
 from __future__ import annotations
 
+import gzip
 import hmac
 import ipaddress
 import json
 import logging
 import os
 import threading
+import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,12 +25,13 @@ from urllib.parse import parse_qs, urlparse
 
 import psutil
 
-from . import logo
+from . import backup, logo
 
 log = logging.getLogger(__name__)
 
 TS_V4 = ipaddress.ip_network("100.64.0.0/10")
 TS_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+MAX_BODY = 64 * 1024
 PAGE = (Path(__file__).parent / "static" / "index.html")
 
 NEED_TOKEN = b"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -70,6 +73,9 @@ def _make_handler(app):
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "BlurIt"
+        protocol_version = "HTTP/1.1"   # reuse connections: no new handshake per camera frame
+        disable_nagle_algorithm = True
+        timeout = 60                    # drop idle connections
 
         def log_message(self, fmt, *args):
             log.debug("%s %s", self.address_string(), fmt % args)
@@ -85,7 +91,13 @@ def _make_handler(app):
             return bool(supplied) and hmac.compare_digest(supplied, token)
 
         def _send(self, code, body: bytes, ctype="application/json", extra=None):
+            zipped = (len(body) > 1024 and not ctype.startswith("image/")
+                      and "gzip" in self.headers.get("Accept-Encoding", ""))
+            if zipped:
+                body = gzip.compress(body, 5)
             self.send_response(code)
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -143,17 +155,38 @@ def _make_handler(app):
                 sup = tail(app.config_path.parent / "supervisor.log", 60) if "full" in q else []
                 return self._json({"pid": os.getpid(), "last": last, "lines": lines,
                                    "supervisor": sup})
+            if url.path == "/api/backups":
+                return self._json({"backups": backup.listing(app.config_path)})
+            if url.path == "/api/backup/export":
+                with_pin = q.get("pin", [""])[0] == "1"
+                log.info("settings exported from web%s (%s)", " with the PIN" if with_pin else "",
+                         self.client_address[0])
+                name = f"blurit-settings-{time.strftime('%Y-%m-%d')}.json"
+                return self._send(200, json.dumps(app.export_settings(with_pin), indent=2).encode(),
+                                  extra={"Content-Disposition": f'attachment; filename="{name}"'})
             self._json({"error": "not found"}, 404)
+
+        def _refuse(self, code, error):
+            """Answer without reading the body, so this connection can't be reused."""
+            self.close_connection = True
+            self._send(code, json.dumps({"error": error}).encode(), extra={"Connection": "close"})
 
         def do_POST(self):
             url = urlparse(self.path)
             if not self._authed(parse_qs(url.query)):
-                return self._json({"error": "unauthorized"}, 401)
-            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                return self._refuse(401, "unauthorized")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if not 0 <= n <= MAX_BODY:
+                return self._refuse(413, "that file is too big to be BlurIt settings")
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._json({"error": "bad json"}, 400)
+            if not isinstance(body, dict):
+                return self._json({"error": "bad request"}, 400)
             if url.path == "/api/mode":
                 try:
                     app.controller.set_mode(body.get("mode"), source="web")
@@ -162,13 +195,20 @@ def _make_handler(app):
                 log.info("mode set to %s from web (%s)", body.get("mode"), self.client_address[0])
                 return self._json(app.status())
             if url.path == "/api/settings":
-                if not isinstance(body, dict):
-                    return self._json({"error": "bad settings"}, 400)
                 try:
                     app.change_settings(body)
                 except (ValueError, TypeError) as e:
                     return self._json({"error": str(e)}, 400)
+                except OSError as e:
+                    return self._cant_save(e)
                 return self._json(app.status())
+            if url.path.startswith("/api/backup/"):
+                try:
+                    return self._backup(url.path[len("/api/backup/"):], body)
+                except (ValueError, TypeError) as e:
+                    return self._json({"error": str(e)}, 400)
+                except OSError as e:
+                    return self._cant_save(e)
             if url.path == "/api/lock":
                 log.warning("lock requested from web (%s)", self.client_address[0])
                 app.lock_now("web")
@@ -178,6 +218,8 @@ def _make_handler(app):
                     pin = app.change_pin(None if body.get("random") else body.get("pin"))
                 except (ValueError, TypeError, AttributeError) as e:
                     return self._json({"error": str(e)}, 400)
+                except OSError as e:
+                    return self._cant_save(e)
                 log.info("unlock PIN changed from web (%s)", self.client_address[0])
                 return self._json({"pin": pin})
             if url.path == "/api/cameras/scan":
@@ -195,6 +237,32 @@ def _make_handler(app):
                     return self._json({"error": "no previous version to go back to"}, 409)
                 return self._json(app.status())
             self._json({"error": "not found"}, 404)
+
+        def _cant_save(self, e):
+            log.error("can't write settings: %s", e)
+            return self._json({"error": f"couldn't save, nothing was changed: {e.strerror or e}"}, 500)
+
+        def _backup(self, action, body):
+            if action == "create":
+                app.backup_now()
+            elif action == "delete":
+                backup.delete(app.config_path, body.get("name"))
+                log.info("settings backup deleted from web (%s)", self.client_address[0])
+            elif action == "dismiss":
+                app.notice = ""
+            elif action == "reset":
+                app.reset_settings()
+            elif action in ("preview", "restore"):
+                # a local copy by name, or the contents of a chosen file
+                data = (backup.read(app.config_path, body["name"]) if "name" in body
+                        else backup.parse(body.get("data")))
+                machine = body.get("machine") is True
+                if action == "preview":
+                    return self._json(app.preview_restore(data, machine))
+                app.restore_settings(data, machine, body.get("pin") is True)
+            else:
+                return self._json({"error": "not found"}, 404)
+            return self._json(app.status())
 
     return Handler
 

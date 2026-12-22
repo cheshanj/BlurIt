@@ -3,15 +3,59 @@
 Settings live in a JSON file (default: %APPDATA%\\BlurIt\\config.json).
 Missing keys fall back to the defaults below. On first run the file is
 created with a random access token and a random 6 digit unlock PIN.
+
+Saving goes through a temporary file, so a crash or power cut can't leave half
+a config behind, and keeps a second copy (config.json.bak). If config.json
+can't be read, BlurIt starts from that copy instead of not starting at all.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
+import threading
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+
+log = logging.getLogger(__name__)
+_save_lock = threading.Lock()
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` in one step, or leave it as it was."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:      # Windows: a virus scanner has it open for a moment
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def backup_copy_path(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def _read_json(path: Path) -> dict:
+    # utf-8-sig: Notepad may add a byte order mark
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("not a settings file")
+    return data
 
 
 def default_config_path() -> Path:
@@ -131,12 +175,29 @@ class Config:
     def load(cls, path: Path | None = None) -> tuple["Config", Path]:
         path = Path(path) if path else default_config_path()
         data: dict = {}
-        if path.exists():
-            with open(path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
+        notice = ""
+        spare = backup_copy_path(path)
+        changed = not path.exists()
+        if not changed:
+            try:
+                data = _read_json(path)
+            except ValueError as e:      # damaged, or a typo in a hand edit
+                changed = True
+                broken = path.with_name("config.broken.json")
+                write_atomic(broken, path.read_bytes().decode("utf-8", "replace"))
+                try:
+                    data = _read_json(spare)
+                    notice = "Your settings file couldn't be read, so BlurIt went back to its last good copy."
+                except (OSError, ValueError):
+                    notice = ("Your settings file couldn't be read and there was no good copy, so BlurIt "
+                              "started with default settings, a new PIN and a new access token.")
+                notice += f" The unreadable file is kept as {broken.name}."
+                log.error("%s (%s)", notice, e)
         known = {f.name for f in fields(cls)}
         cfg = cls(**{k: v for k, v in data.items() if k in known})
-        changed = not path.exists()
+        cfg.notice = notice
+        # settings from a newer version (after a rollback): keep them in the file
+        cfg.extra = {k: v for k, v in data.items() if k not in known}
         if cfg.overlay_message in OLD_DEFAULT_MESSAGES:
             # the camera line is now shown separately, only when a camera works
             cfg.overlay_message = cls.overlay_message
@@ -148,7 +209,7 @@ class Config:
             cfg.unlock_pin = "".join(secrets.choice("0123456789") for _ in range(6))
             changed = True
         cfg.validate()
-        if changed:
+        if changed or not spare.exists():
             cfg.save(path)
         return cfg, path
 
@@ -173,6 +234,11 @@ class Config:
         self.hold_seconds = min(600.0, max(1.0, float(self.hold_seconds)))
 
     def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(asdict(self), fh, indent=2)
+        path = Path(path)
+        with _save_lock:
+            text = json.dumps({**getattr(self, "extra", {}), **asdict(self)}, indent=2)
+            write_atomic(path, text)
+            try:
+                write_atomic(backup_copy_path(path), text)
+            except OSError:
+                log.exception("couldn't save the spare copy of the settings")
